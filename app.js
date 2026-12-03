@@ -19,6 +19,34 @@ const THEME_KEY = "mh_page_theme";
 const LEGAL_ACK_KEY = "mh_page_legal_accepted_v1";
 const ADMIN_KNOWN_KEY = "mh_page_admin_known_v1";
 const AUTO_IMG_REGEX = /^(\d+)\.(jpe?g|png|webp|gif|bmp|avif|jfif|svg)$/i;
+const PUBLIC_EMAIL = "meirhadad75@gmail.com";
+const BLOCKED_PUBLIC_EMAIL = "meirhadad74@gmail.com";
+
+function sanitizePublicEmail(email) {
+  const clean = String(email || "").trim();
+  if (!clean || clean.toLowerCase() === BLOCKED_PUBLIC_EMAIL) return PUBLIC_EMAIL;
+  return clean;
+}
+
+function sanitizeConfigEmails(cfg) {
+  if (!cfg || typeof cfg !== "object") return cfg;
+  if (!cfg.profile || typeof cfg.profile !== "object") cfg.profile = {};
+  cfg.profile.email = sanitizePublicEmail(cfg.profile.email);
+  return cfg;
+}
+
+window.mhHandleImgErr = (img) => {
+  if (!img) return;
+  const src = img.getAttribute("src") || "";
+  if (src.includes("/assets/") && !img.dataset.triedRoot) {
+    img.dataset.triedRoot = "1";
+    img.src = "./" + src.split("/").pop();
+    return;
+  }
+  img.onerror = null;
+  img.src = "./icon.svg";
+  img.classList.add("is-placeholder-logo");
+};
 
 const ICONS = {
   code: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
@@ -287,9 +315,32 @@ function rebuildMergedProjects() {
     }
   });
 
-  const visibleCloud = cloudAll.filter((p) => !p.hidden);
-  const autoExtras = [];
+  const defaultById = new Map((DEFAULT_PROJECTS || []).map((d) => [String(d.id), d]));
+  const visibleCloud = cloudAll
+    .filter((p) => !p.hidden)
+    .map((p) => {
+      const def = defaultById.get(String(p.id));
+      if (!def) return p;
+      const merged = { ...p };
+      const hasRealImg = merged.image && !String(merged.image).includes("icon.svg");
+      if (!hasRealImg && def.image && !String(def.image).includes("icon.svg")) {
+        merged.image = def.image;
+        merged.images = Array.isArray(def.images) && def.images.length ? [...def.images] : [def.image];
+        if (def.imageMode) merged.imageMode = def.imageMode;
+      }
+      if (!merged.liveUrl && def.liveUrl) merged.liveUrl = def.liveUrl;
+      if (!merged.repoUrl && def.repoUrl) merged.repoUrl = def.repoUrl;
+      if ((!merged.description || merged.description.length < 15) && def.description) merged.description = def.description;
+      if ((!Array.isArray(merged.tags) || merged.tags.length === 0) && Array.isArray(def.tags)) merged.tags = [...def.tags];
+      return merged;
+    });
 
+  // הוספה אוטומטית של כל פרויקט מ-DEFAULT_PROJECTS שטרם שמור בענן (ולא נמחק בכוונה)
+  const missingDefaults = (DEFAULT_PROJECTS || [])
+    .filter((def) => !cloudById.has(String(def.id)))
+    .map((def) => structuredClone(def));
+
+  const autoExtras = [];
   (state.autoNumberedImages || []).forEach((img) => {
     const autoId = `auto-img-${img.num}`;
     const existing = cloudById.get(autoId);
@@ -321,10 +372,7 @@ function rebuildMergedProjects() {
     });
   });
 
-  const combined = [...visibleCloud, ...autoExtras].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  if (combined.length > 0) state.projects = combined;
-  else if (cloudAll.length === 0) state.projects = structuredClone(DEFAULT_PROJECTS);
-  else state.projects = [];
+  state.projects = [...visibleCloud, ...missingDefaults, ...autoExtras].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
   renderProjects(state.activeProjectCategory);
   refreshHeroSlideshow();
@@ -381,6 +429,7 @@ function renderAllPublicSections() {
 
 function renderProfileAndHero() {
   const p = { ...DEFAULT_SITE_CONFIG.profile, ...(state.config.profile || {}) };
+  p.email = sanitizePublicEmail(p.email);
   const h = { ...DEFAULT_SITE_CONFIG.hero, ...(state.config.hero || {}) };
   const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
   const setHref = (id, val) => { const el = $(id); if (el) el.href = val; };
@@ -479,7 +528,7 @@ function renderProjects(category = "הכל") {
     return `
       <article class="project-card" data-project-id="${escapeHtml(p.id)}">
         <div class="project-thumb" data-open-lightbox="${idx}" tabindex="0" role="button" aria-label="הגדל תמונה: ${escapeHtml(p.title)}">
-          <img src="${escapeHtml(imgs[0])}" class="${String(imgs[0] || "").includes("icon.svg") ? "is-placeholder-logo" : ""}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="this.src='./icon.svg';this.classList.add('is-placeholder-logo')">
+          <img src="${escapeHtml(imgs[0])}" class="${String(imgs[0] || "").includes("icon.svg") ? "is-placeholder-logo" : ""}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="window.mhHandleImgErr(this)">
           ${p.category ? `<span class="project-cat-badge">${escapeHtml(p.category)}</span>` : ""}
           ${p.status ? `<span class="project-status-badge">${escapeHtml(p.status)}</span>` : ""}
           ${imgs.length > 1 ? `<span class="project-count-badge">📷 ${imgs.length}</span>` : ""}
@@ -1071,9 +1120,14 @@ function initFirebase() {
 
     onSnapshot(doc(db, "siteConfig", "main"), (snap) => {
       if (snap.exists()) {
-        state.config = { ...structuredClone(DEFAULT_SITE_CONFIG), ...snap.data() };
+        const raw = snap.data() || {};
+        const hadBlockedEmail = String(raw?.profile?.email || "").trim().toLowerCase() === BLOCKED_PUBLIC_EMAIL;
+        state.config = sanitizeConfigEmails({ ...structuredClone(DEFAULT_SITE_CONFIG), ...raw });
         fastCache.set("config", state.config);
         renderAllPublicSections();
+        if (hadBlockedEmail && state.isAdmin) {
+          setDoc(doc(db, "siteConfig", "main"), { profile: state.config.profile }, { merge: true }).catch(() => {});
+        }
       }
       setCloudStatus("online", "מסונכרן לענן ✓");
     }, () => {
@@ -1794,7 +1848,7 @@ function renderAdminProjectsEditor() {
     card.querySelector("[data-del-proj]").onclick = async () => {
       if (!confirm(`להסיר את "${proj.title}" מהאתר?`)) return;
       try {
-        if (String(proj.id).startsWith("auto-img-")) {
+        if (String(proj.id).startsWith("auto-img-") || (DEFAULT_PROJECTS || []).some((d) => String(d.id) === String(proj.id))) {
           await setDoc(doc(db, "projects", String(proj.id)), {
             title: "[הוסתר]", category: "", status: "", liveUrl: "", repoUrl: "", tags: [], description: "",
             image: "", images: [], order: 9999, hidden: true
@@ -2609,7 +2663,7 @@ async function boot() {
     fastCache.get("cloudProjects"),
     fastCache.get("autoNumberedImages")
   ]);
-  if (cachedCfg) state.config = { ...structuredClone(DEFAULT_SITE_CONFIG), ...cachedCfg };
+  if (cachedCfg) state.config = sanitizeConfigEmails({ ...structuredClone(DEFAULT_SITE_CONFIG), ...cachedCfg });
   if (Array.isArray(cachedCloud)) state.cloudProjects = cachedCloud;
   if (Array.isArray(cachedAuto)) state.autoNumberedImages = cachedAuto;
 
