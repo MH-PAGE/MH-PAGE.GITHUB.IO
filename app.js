@@ -425,8 +425,7 @@ function rebuildMergedProjects() {
         merged.images = Array.isArray(def.images) && def.images.length ? [...def.images] : [def.image];
         if (def.imageMode) merged.imageMode = def.imageMode;
       }
-      if (!merged.liveUrl && def.liveUrl) merged.liveUrl = def.liveUrl;
-      if (!merged.repoUrl && def.repoUrl) merged.repoUrl = def.repoUrl;
+      if (!String(merged.liveUrl || "").trim() && def.liveUrl) merged.liveUrl = def.liveUrl;
       if ((!merged.description || merged.description.length < 15) && def.description) merged.description = def.description;
       if ((!Array.isArray(merged.tags) || merged.tags.length === 0) && Array.isArray(def.tags)) merged.tags = [...def.tags];
       return merged;
@@ -635,9 +634,9 @@ function renderProjects(category = "הכל") {
           <p>${escapeHtml(p.description)}</p>
           ${tags.length ? `<div class="project-tags">${tags.map((t) => `<span class="tech-tag">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
           <div class="project-actions">
-            ${liveHref ? `<a href="${escapeHtml(liveHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs">🚀 פתח אפליקציה</a>` : ""}
-            ${repoHref ? `<a href="${escapeHtml(repoHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs">🐙 קוד ב-GitHub</a>` : ""}
-            ${!liveHref && !repoHref ? `<span style="font-size:0.82rem;color:var(--text-muted);">קישור יתווסף בקרוב</span>` : ""}
+            ${liveHref
+              ? `<a href="${escapeHtml(liveHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs">🚀 פתח אפליקציה</a>`
+              : `<span style="font-size:0.82rem;color:var(--text-muted);">קישור יתווסף בקרוב</span>`}
           </div>
         </div>
       </article>
@@ -785,7 +784,6 @@ function buildHeroSlidesPool() {
         category: p.category || "אפליקציה",
        status: p.status || "",
         liveUrl: normalizeUrl(p.liveUrl),
-        repoUrl: normalizeUrl(p.repoUrl),
         imageMode: p.imageMode || (/assets\/project-/i.test(img || "") ? "squircle" : ""),
         description: p.description || ""
       });
@@ -809,16 +807,16 @@ function buildHeroSlidesPool() {
 function syncHeroOpenButton(slide) {
   const openBtn = $("hero-slide-open-btn");
   if (!openBtn) return;
-  const targetUrl = normalizeUrl(slide?.liveUrl || slide?.repoUrl || "");
+  const targetUrl = normalizeUrl(slide?.liveUrl || "");
   if (targetUrl) {
     openBtn.href = targetUrl;
-    openBtn.textContent = slide?.liveUrl ? "🚀 פתח אפליקציה" : "🐙 קוד ב-GitHub";
+    openBtn.textContent = "🚀 פתח אפליקציה";
     openBtn.hidden = false;
     openBtn.style.display = "";
     openBtn.onclick = (e) => {
       e.stopPropagation();
       const activeSlide = state.heroSlides[state.heroSlideIndex];
-      const liveNow = normalizeUrl(activeSlide?.liveUrl || activeSlide?.repoUrl || "");
+      const liveNow = normalizeUrl(activeSlide?.liveUrl || "");
       if (!liveNow) {
         e.preventDefault();
         return;
