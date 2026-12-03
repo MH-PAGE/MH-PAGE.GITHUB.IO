@@ -35,18 +35,115 @@ function sanitizeConfigEmails(cfg) {
   return cfg;
 }
 
+const resolvedImageCache = new Map();
+
+function isLocalPlaceholderIcon(src = "") {
+  const s = String(src || "").trim();
+  if (!s) return true;
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      return u.origin === window.location.origin && /\/icon\.svg$/i.test(u.pathname);
+    } catch { return false; }
+  }
+  return s === "./icon.svg" || s === "icon.svg" || s === "/icon.svg";
+}
+
+function getImageFallbackQueue(origSrc, liveUrl = "") {
+  const queue = [];
+  const add = (u) => {
+    if (u && u !== origSrc && !queue.includes(u)) queue.push(u);
+  };
+  const s = String(origSrc || "").trim();
+  if (s && !s.startsWith("data:image/")) {
+    const fileName = s.split("/").pop().split("?")[0];
+    if (s.includes("/assets/")) add(`./${fileName}`);
+    else if (s.startsWith("./") && fileName && fileName !== "icon.svg") add(`./assets/${fileName}`);
+
+    if (fileName && fileName !== "icon.svg" && !/^https?:\/\//i.test(s)) {
+      const dotIdx = fileName.lastIndexOf(".");
+      const base = dotIdx > 0 ? fileName.slice(0, dotIdx) : fileName;
+      const altBases = [base];
+      if (/hadad360/i.test(base)) altBases.push(base.replace(/hadad360/i, "hadad-360"));
+      if (/hadad-360/i.test(base)) altBases.push(base.replace(/hadad-360/i, "hadad360"));
+      if (/tripmh/i.test(base)) altBases.push("icon-512x512");
+
+      ["png", "jpg", "jpeg", "webp", "svg"].forEach((ext) => {
+        altBases.forEach((b) => {
+          add(`./${b}.${ext}`);
+          add(`./assets/${b}.${ext}`);
+        });
+      });
+    }
+  }
+
+  const live = normalizeUrl(liveUrl || "");
+  if (live && /^https?:\/\//i.test(live)) {
+    try {
+      const origin = new URL(live).origin;
+      add(`${origin}/icon.svg`);
+      add(`${origin}/icon.png`);
+    } catch {}
+  }
+
+  return queue;
+}
+
+function getResolvedImgSrc(src) {
+  const s = String(src || "./icon.svg").trim() || "./icon.svg";
+  return resolvedImageCache.get(s) || s;
+}
+
+window.mhHandleImgLoad = (img) => {
+  if (!img) return;
+  const orig = img.dataset.origSrc || "";
+  const loaded = img.getAttribute("src") || "";
+  const isPlaceholder = isLocalPlaceholderIcon(loaded);
+  img.classList.toggle("is-placeholder-logo", isPlaceholder);
+  if (orig && loaded && !isPlaceholder) {
+    resolvedImageCache.set(orig, loaded);
+  }
+};
+
 window.mhHandleImgErr = (img) => {
   if (!img) return;
-  const src = img.getAttribute("src") || "";
-  if (src.includes("/assets/") && !img.dataset.triedRoot) {
-    img.dataset.triedRoot = "1";
-    img.src = "./" + src.split("/").pop();
+  const orig = img.dataset.origSrc || img.getAttribute("src") || "";
+  if (!img.dataset.origSrc) img.dataset.origSrc = orig;
+
+  let queue = [];
+  if (img.dataset.fbQueue) {
+    try { queue = JSON.parse(img.dataset.fbQueue); } catch { queue = []; }
+  } else {
+    queue = getImageFallbackQueue(orig, img.dataset.liveUrl || "");
+    img.dataset.fbQueue = JSON.stringify(queue);
+    img.dataset.fbIdx = "0";
+  }
+
+  const idx = Number(img.dataset.fbIdx || 0);
+  if (idx < queue.length) {
+    img.dataset.fbIdx = String(idx + 1);
+    img.src = queue[idx];
     return;
   }
+
   img.onerror = null;
   img.src = "./icon.svg";
   img.classList.add("is-placeholder-logo");
 };
+
+function setSmartImageSrc(imgEl, src, liveUrl = "") {
+  if (!imgEl) return;
+  const orig = String(src || "./icon.svg").trim() || "./icon.svg";
+  const initial = getResolvedImgSrc(orig);
+  imgEl.dataset.origSrc = orig;
+  imgEl.dataset.liveUrl = liveUrl || "";
+  delete imgEl.dataset.fbQueue;
+  delete imgEl.dataset.fbIdx;
+  imgEl.onload = () => window.mhHandleImgLoad(imgEl);
+  imgEl.onerror = () => window.mhHandleImgErr(imgEl);
+  imgEl.classList.toggle("is-placeholder-logo", isLocalPlaceholderIcon(initial));
+  imgEl.src = initial;
+}
 
 const ICONS = {
   code: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
@@ -527,8 +624,8 @@ function renderProjects(category = "הכל") {
     const repoHref = normalizeUrl(p.repoUrl);
     return `
       <article class="project-card" data-project-id="${escapeHtml(p.id)}">
-        <div class="project-thumb" data-open-lightbox="${idx}" tabindex="0" role="button" aria-label="הגדל תמונה: ${escapeHtml(p.title)}">
-          <img src="${escapeHtml(imgs[0])}" class="${String(imgs[0] || "").includes("icon.svg") ? "is-placeholder-logo" : ""}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="window.mhHandleImgErr(this)">
+       <div class="project-thumb" data-open-lightbox="${idx}" tabindex="0" role="button" aria-label="הגדל תמונה: ${escapeHtml(p.title)}">
+          <img src="${escapeHtml(getResolvedImgSrc(imgs[0]))}" data-orig-src="${escapeHtml(imgs[0])}" data-live-url="${escapeHtml(liveHref)}" class="${isLocalPlaceholderIcon(imgs[0]) ? "is-placeholder-logo" : ""}" alt="${escapeHtml(p.title)}" loading="lazy" onload="window.mhHandleImgLoad(this)" onerror="window.mhHandleImgErr(this)">
           ${p.category ? `<span class="project-cat-badge">${escapeHtml(p.category)}</span>` : ""}
           ${p.status ? `<span class="project-status-badge">${escapeHtml(p.status)}</span>` : ""}
           ${imgs.length > 1 ? `<span class="project-count-badge">📷 ${imgs.length}</span>` : ""}
@@ -716,10 +813,8 @@ function renderHeroSlide(index, animate = true) {
   if (!imgEl) return;
 
   const applySlideContent = () => {
-    imgEl.onerror = () => { imgEl.onerror = null; imgEl.src = "./icon.svg"; imgEl.classList.add("is-placeholder-logo"); };
     const slideSrc = slide.image || "./icon.svg";
-    imgEl.src = slideSrc;
-    imgEl.classList.toggle("is-placeholder-logo", String(slideSrc).includes("icon.svg"));
+    setSmartImageSrc(imgEl, slideSrc, slide.liveUrl || "");
     imgEl.alt = slide.title;
     const heroCard = $("hero-showcase");
     const isIconSlide = slide.imageMode === "squircle" || slide.imageMode === "square";
@@ -792,7 +887,7 @@ function refreshHeroSlideshow() {
 function showLightboxSlide() {
   const item = state.lightboxItems[state.lightboxIndex];
   if (!item) return;
-  $("lightbox-img").src = item.image || "./icon.svg";
+  setSmartImageSrc($("lightbox-img"), item.image || "./icon.svg", item.liveUrl || "");
   $("lightbox-img").alt = item.title || "";
   $("lightbox-title").textContent = item.title || "";
   $("lightbox-desc").textContent = item.description || "";
@@ -812,8 +907,8 @@ function openLightboxForProject(projIdx) {
   let targetStart = 0;
   state.filteredProjects.forEach((p, idx) => {
     if (idx === projIdx) targetStart = flat.length;
-    getProjectImages(p).forEach((img) => {
-      flat.push({ image: img, title: p.title, description: p.description });
+   getProjectImages(p).forEach((img) => {
+      flat.push({ image: img, liveUrl: p.liveUrl || "", title: p.title, description: p.description });
     });
   });
   openLightboxWithList(flat, targetStart);
@@ -1741,7 +1836,7 @@ function renderAdminProjectsEditor() {
       </div>
       <div class="editor-img-row">
         <div>
-          <img class="editor-thumb" src="${escapeHtml(imgs[0] || "./icon.svg")}" alt="" onerror="this.src='./icon.svg'">
+          <img class="editor-thumb" src="${escapeHtml(getResolvedImgSrc(imgs[0] || "./icon.svg"))}" data-orig-src="${escapeHtml(imgs[0] || "./icon.svg")}" data-live-url="${escapeHtml(proj.liveUrl || "")}" alt="" onload="window.mhHandleImgLoad(this)" onerror="window.mhHandleImgErr(this)">
           <div class="admin-thumbs-strip" data-thumbs></div>
         </div>
         <div style="flex:1;min-width:220px;">
