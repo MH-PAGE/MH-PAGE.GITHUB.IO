@@ -16,6 +16,8 @@ const CACHE_DB_NAME = "mh_page_fast_cache_v1";
 const CACHE_STORE = "site_snapshot";
 const AI_CFG_KEY = "mh_page_ai_cfg_v1";
 const THEME_KEY = "mh_page_theme";
+const LEGAL_ACK_KEY = "mh_page_legal_accepted_v1";
+const ADMIN_KNOWN_KEY = "mh_page_admin_known_v1";
 const AUTO_IMG_REGEX = /^(\d+)\.(jpe?g|png|webp|gif|bmp|avif|jfif|svg)$/i;
 
 const ICONS = {
@@ -477,7 +479,7 @@ function renderProjects(category = "הכל") {
     return `
       <article class="project-card" data-project-id="${escapeHtml(p.id)}">
         <div class="project-thumb" data-open-lightbox="${idx}" tabindex="0" role="button" aria-label="הגדל תמונה: ${escapeHtml(p.title)}">
-          <img src="${escapeHtml(imgs[0])}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="this.src='./icon.svg'">
+          <img src="${escapeHtml(imgs[0])}" class="${String(imgs[0] || "").includes("icon.svg") ? "is-placeholder-logo" : ""}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="this.src='./icon.svg';this.classList.add('is-placeholder-logo')">
           ${p.category ? `<span class="project-cat-badge">${escapeHtml(p.category)}</span>` : ""}
           ${p.status ? `<span class="project-status-badge">${escapeHtml(p.status)}</span>` : ""}
           ${imgs.length > 1 ? `<span class="project-count-badge">📷 ${imgs.length}</span>` : ""}
@@ -652,8 +654,10 @@ function renderHeroSlide(index, animate = true) {
   if (!imgEl) return;
 
   const applySlideContent = () => {
-    imgEl.onerror = () => { imgEl.onerror = null; imgEl.src = "./icon.svg"; };
-    imgEl.src = slide.image || "./icon.svg";
+    imgEl.onerror = () => { imgEl.onerror = null; imgEl.src = "./icon.svg"; imgEl.classList.add("is-placeholder-logo"); };
+    const slideSrc = slide.image || "./icon.svg";
+    imgEl.src = slideSrc;
+    imgEl.classList.toggle("is-placeholder-logo", String(slideSrc).includes("icon.svg"));
     imgEl.alt = slide.title;
     if ($("hero-slide-cat")) $("hero-slide-cat").textContent = slide.category || "פרויקט";
     if ($("hero-featured-caption")) $("hero-featured-caption").textContent = slide.title || "";
@@ -1070,10 +1074,13 @@ function initFirebase() {
       updateAdminUiState();
 
       if (state.isAdmin) {
+        localStorage.setItem(ADMIN_KNOWN_KEY, "1");
         closeModal("admin-login-modal");
+        closeModal("legal-notice-modal");
         subscribeToMessages();
         subscribeToAdminSecrets();
       } else {
+        maybeShowFirstVisitLegalNotice();
         if (state.unsubMessages) { state.unsubMessages(); state.unsubMessages = null; }
         if (state.unsubAdminSecrets) { state.unsubAdminSecrets(); state.unsubAdminSecrets = null; }
         state.messages = [];
@@ -1321,13 +1328,48 @@ function mountLiveEditPencils() {
     }));
   });
 
+  attachLivePencil($("hero-primary-cta"), "כפתור ראשי", (el) => openLiveEditDrawer({
+    el, title: "עריכת כפתור ראשי", type: "config",
+    fields: [{ label: "טקסט הכפתור", get: () => state.config.hero.primaryCta, set: (v) => state.config.hero.primaryCta = v }]
+  }));
+  attachLivePencil($("hero-secondary-cta"), "כפתור משני", (el) => openLiveEditDrawer({
+    el, title: "עריכת כפתור משני", type: "config",
+    fields: [{ label: "טקסט הכפתור", get: () => state.config.hero.secondaryCta, set: (v) => state.config.hero.secondaryCta = v }]
+  }));
+  attachLivePencil($("hero-quick-link"), "שורת יצירת קשר מהירה", (el) => openLiveEditDrawer({
+    el, title: "עריכת שורת יצירת קשר", type: "config",
+    fields: [
+      { label: "טקסט לפני המייל", get: () => state.config.hero.quickPrompt || "", set: (v) => state.config.hero.quickPrompt = v },
+      { label: "כתובת מייל", dir: "ltr", get: () => state.config.profile.email, set: (v) => state.config.profile.email = v.trim() }
+    ]
+  }));
+
   attachLivePencil(document.querySelector(".contact-info-card"), "פרטי קשר", (el) => openLiveEditDrawer({
     el, title: "עריכת פרטי קשר וקישורים", type: "config",
     fields: [
+      { label: "כותרת הכרטיס", get: () => state.config.sections.contactCardTitle, set: (v) => state.config.sections.contactCardTitle = v },
+      { label: "תיאור הכרטיס", get: () => state.config.sections.contactCardDesc, set: (v) => state.config.sections.contactCardDesc = v },
       { label: "דוא\"ל", dir: "ltr", get: () => state.config.profile.email, set: (v) => state.config.profile.email = v.trim() },
       { label: "קישור GitHub", dir: "ltr", get: () => state.config.profile.githubUrl, set: (v) => state.config.profile.githubUrl = v.trim() },
       { label: "מיקום", get: () => state.config.profile.location, set: (v) => state.config.profile.location = v },
       { label: "סטטוס נוכחי", get: () => state.config.profile.nowBuilding, set: (v) => state.config.profile.nowBuilding = v }
+    ]
+  }));
+
+  attachLivePencil(document.querySelector(".contact-form-card"), "כרטיס טופס הודעה", (el) => openLiveEditDrawer({
+    el, title: "עריכת כותרות הטופס", type: "config",
+    fields: [
+      { label: "כותרת הטופס", get: () => state.config.sections.formCardTitle, set: (v) => state.config.sections.formCardTitle = v },
+      { label: "תיאור הטופס", get: () => state.config.sections.formCardDesc, set: (v) => state.config.sections.formCardDesc = v }
+    ]
+  }));
+
+  attachLivePencil(document.querySelector(".site-footer .footer-inner"), "שורה תחתונה ושיתוף", (el) => openLiveEditDrawer({
+    el, title: "עריכת פוטר ושיתוף", type: "config",
+    fields: [
+      { label: "טקסט זכויות יוצרים", get: () => state.config.profile.footerText || "", set: (v) => state.config.profile.footerText = v },
+      { label: "כותרת שיתוף האתר", get: () => state.config.profile.shareTitle || "", set: (v) => state.config.profile.shareTitle = v },
+      { label: "הודעת שיתוף האתר", get: () => state.config.profile.shareText || "", set: (v) => state.config.profile.shareText = v }
     ]
   }));
 }
@@ -1483,27 +1525,46 @@ function closeLiveEditDrawer(revert = false) {
 // =========================================================================
 // Admin Studio (Full CMS Modal)
 // =========================================================================
+function safeClone(val, fallback) {
+  try {
+    return val !== undefined && val !== null ? JSON.parse(JSON.stringify(val)) : JSON.parse(JSON.stringify(fallback));
+  } catch {
+    return JSON.parse(JSON.stringify(fallback));
+  }
+}
+
+function safeCloneArray(val, fallback) {
+  if (Array.isArray(val)) return safeClone(val, []);
+  if (Array.isArray(fallback)) return safeClone(fallback, []);
+  return [];
+}
+
 function openAdminStudio() {
   if (!state.isAdmin) { openModal("admin-login-modal"); return; }
-  state.draftConfig = structuredClone(state.config);
-  state.draftConfig.profile = { ...DEFAULT_SITE_CONFIG.profile, ...(state.draftConfig.profile || {}) };
-  state.draftConfig.hero = { ...DEFAULT_SITE_CONFIG.hero, ...(state.draftConfig.hero || {}) };
-  state.draftConfig.sections = { ...DEFAULT_SECTIONS, ...(state.draftConfig.sections || {}) };
-  state.draftConfig.interests = state.draftConfig.interests || structuredClone(DEFAULT_SITE_CONFIG.interests);
-  state.draftConfig.curated = state.draftConfig.curated || structuredClone(DEFAULT_SITE_CONFIG.curated);
-  state.draftConfig.highlights = state.draftConfig.highlights || structuredClone(DEFAULT_SITE_CONFIG.highlights);
-  state.draftConfig.stats = state.draftConfig.stats || structuredClone(DEFAULT_SITE_CONFIG.stats);
-  state.draftConfig.faqs = state.draftConfig.faqs || structuredClone(DEFAULT_SITE_CONFIG.faqs);
-  state.draftProjects = structuredClone([...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999)));
+  try {
+    state.draftConfig = safeClone(state.config, {});
+    state.draftConfig.profile = { ...(DEFAULT_SITE_CONFIG.profile || {}), ...(state.draftConfig.profile || {}) };
+    state.draftConfig.hero = { ...(DEFAULT_SITE_CONFIG.hero || {}), ...(state.draftConfig.hero || {}) };
+    state.draftConfig.sections = { ...DEFAULT_SECTIONS, ...(state.draftConfig.sections || {}) };
+    state.draftConfig.interests = safeCloneArray(state.draftConfig.interests, DEFAULT_SITE_CONFIG.interests);
+    state.draftConfig.curated = safeCloneArray(state.draftConfig.curated, DEFAULT_SITE_CONFIG.curated);
+    state.draftConfig.highlights = safeCloneArray(state.draftConfig.highlights, DEFAULT_SITE_CONFIG.highlights);
+    state.draftConfig.stats = safeCloneArray(state.draftConfig.stats, DEFAULT_SITE_CONFIG.stats);
+    state.draftConfig.faqs = safeCloneArray(state.draftConfig.faqs, DEFAULT_SITE_CONFIG.faqs);
+    state.draftProjects = safeCloneArray(state.projects, DEFAULT_PROJECTS).sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
-  populateProfileForm();
-  populateAiSettingsUi();
-  renderAdminSectionsEditor();
-  renderAdminProjectsEditor();
-  renderAdminInterestsAndStats();
-  renderAdminCuratedAndFaqs();
-  renderAdminMessages();
-  openModal("admin-studio-modal");
+    populateProfileForm();
+    populateAiSettingsUi();
+    renderAdminSectionsEditor();
+    renderAdminProjectsEditor();
+    renderAdminInterestsAndStats();
+    renderAdminCuratedAndFaqs();
+    renderAdminMessages();
+    openModal("admin-studio-modal");
+  } catch (err) {
+    console.error("openAdminStudio error:", err);
+    showToast(`❌ שגיאה בפתיחת ניהול מלא: ${err.message}`, "error");
+  }
 }
 
 function bindDraftInput(id, getter, setter) {
@@ -2125,8 +2186,32 @@ function initSmartScrollDock() {
   setTimeout(updateDock, 250);
 }
 
+let legalModalChecked = false;
+function maybeShowFirstVisitLegalNotice() {
+  if (legalModalChecked) return;
+  if (state.isAdmin) return;
+  if (localStorage.getItem(ADMIN_KNOWN_KEY) === "1") return;
+  if (localStorage.getItem(LEGAL_ACK_KEY) === "1") return;
+  if (window.location.hash === "#admin") return;
+  legalModalChecked = true;
+  openModal("legal-notice-modal");
+}
+
 function setupEventListeners() {
   initSmartScrollDock();
+
+  if ($("legal-accept-btn")) {
+    $("legal-accept-btn").onclick = () => {
+      localStorage.setItem(LEGAL_ACK_KEY, "1");
+      closeModal("legal-notice-modal");
+    };
+  }
+  if ($("legal-admin-shortcut-btn")) {
+    $("legal-admin-shortcut-btn").onclick = () => {
+      closeModal("legal-notice-modal");
+      openModal("admin-login-modal");
+    };
+  }
   window.addEventListener("scroll", () => {
     $("site-header")?.classList.toggle("scrolled", window.scrollY > 12);
   }, { passive: true });
@@ -2511,6 +2596,14 @@ async function boot() {
   renderAllPublicSections();
   rebuildMergedProjects();
   initFirebase();
+
+  if (!isFirebaseConfigured()) {
+    maybeShowFirstVisitLegalNotice();
+  } else {
+    setTimeout(() => {
+      if (!state.isAdmin) maybeShowFirstVisitLegalNotice();
+    }, 1800);
+  }
 
   discoverNumberedImages().then(() => rebuildMergedProjects());
 }
