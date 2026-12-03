@@ -7,7 +7,7 @@ export const DEFAULT_SITE_CONFIG = {
     ownerName: "מאיר חדד",
     nowBuilding: "בונה אפליקציות PWA עם סנכרון ענן, אוטומציות חכמות וכלי AI.",
     tagline: "כל מה שאני בונה, חוקר ושומר — במקום אחד נקי ומהיר.",
-    email: "meirhadad74@gmail.com",
+    email: "meirhadad75@gmail.com",
     location: "ישראל",
     githubUrl: "",
     telegramUrl: "",
