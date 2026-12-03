@@ -819,18 +819,18 @@ async function openShareFlow() {
   const mailInput = $("share-mail-to");
   const updateShareMailHref = () => {
     const recipient = (mailInput?.value || "").replace(/[\r\n\s]+/g, "");
-    const toAddr = recipient || String(p.email || "meirhadad74@gmail.com").trim();
+    const toAddr = recipient || String(p.email || "meirhadad75@gmail.com").trim();
     if ($("share-mail-link")) {
       $("share-mail-link").href = `mailto:${encodeURIComponent(toAddr)}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(fullMsg)}`;
     }
   };
   if (mailInput) {
-    mailInput.value = p.email || "meirhadad74@gmail.com";
+    mailInput.value = p.email || "meirhadad75@gmail.com";
     mailInput.oninput = updateShareMailHref;
   }
   if ($("share-mail-owner-btn")) {
     $("share-mail-owner-btn").onclick = () => {
-      if (mailInput) mailInput.value = p.email || "meirhadad74@gmail.com";
+      if (mailInput) mailInput.value = p.email || "meirhadad75@gmail.com";
       updateShareMailHref();
     };
   }
@@ -2552,7 +2552,7 @@ function setupEventListeners() {
       const p = state.config.profile || DEFAULT_SITE_CONFIG.profile;
       const subject = encodeURIComponent(`MH-PAGE – ${vals.topic} (${vals.name})`);
       const body = encodeURIComponent(`שם: ${vals.name}\nליצירת קשר: ${vals.contact || "לא צוין"}\nנושא: ${vals.topic}\n\n${vals.details}`);
-      window.location.href = `mailto:${p.email || "meirhadad74@gmail.com"}?subject=${subject}&body=${body}`;
+      window.location.href = `mailto:${p.email || "meirhadad75@gmail.com"}?subject=${subject}&body=${body}`;
     };
   }
 
