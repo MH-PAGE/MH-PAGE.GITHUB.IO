@@ -446,6 +446,57 @@ body.admin-logged-in .site-header { top: 50px; }
 }
 .project-links .btn { flex: 1; min-width: 110px; }
 
+/* תצוגת אייקוני אפליקציות נקייה + פריסת 2x2 סימטרית כשיש 4 פרויקטים */
+.projects-grid.grid-balanced-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 980px;
+  margin-inline: auto;
+}
+.project-thumb.is-app-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.16) 0%, #090F1D 76%);
+}
+.project-thumb.is-app-icon img {
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.38s ease;
+}
+.project-thumb.is-app-icon img.is-squircle-icon { border-radius: 23%; }
+.project-thumb.is-app-icon img.is-square-icon {
+  border-radius: 14px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6), 0 0 22px rgba(251, 191, 36, 0.18);
+}
+.project-card:hover .project-thumb.is-app-icon img {
+  transform: scale(1.06) translateY(-2px);
+}
+.hero-card.is-app-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 22px 24px 132px;
+  background: radial-gradient(circle at 50% 34%, rgba(56, 189, 248, 0.2) 0%, #070C18 74%);
+}
+.hero-card.is-app-icon img {
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.hero-card.is-app-icon img.is-squircle-icon { border-radius: 23%; }
+.hero-card.is-app-icon img.is-square-icon {
+  border-radius: 16px;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.65), 0 0 26px rgba(251, 191, 36, 0.22);
+}
+
 /* Interests Grid */
 .interests-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
 .interest-card {
