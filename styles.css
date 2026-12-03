@@ -63,6 +63,7 @@ body {
 img { max-width: 100%; display: block; }
 a { color: inherit; text-decoration: none; }
 button { font-family: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
 
 .skip-link {
   position: absolute; top: -100px; right: 16px;
