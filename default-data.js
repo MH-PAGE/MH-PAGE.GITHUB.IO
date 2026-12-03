@@ -30,10 +30,10 @@ export const DEFAULT_SITE_CONFIG = {
     slideInterval: 5
   },
   stats: [
-    { value: "PWA + Cloud", label: "אפליקציות מהירות עם סנכרון בענן" },
-    { value: "100% Web", label: "נגיש מכל מכשיר — מחשב וטלפון" },
-    { value: "אוטומציה", label: "כלים חכמים שחוסכים זמן ביום-יום" },
-    { value: "מתעדכן תמיד", label: "פרויקטים, רעיונות ותגליות חדשות" }
+    { value: "4 פרויקטים", label: "אפליקציות Web, PWA ואתרים פעילים" },
+    { value: "Cloud + AI", label: "סנכרון Firebase חכם ובינה מלאכותית" },
+    { value: "Offline Ready", label: "התקנה כאפליקציה ועבודה חלקה במובייל" },
+    { value: "מתעדכן תמיד", label: "כלים חדשים, שדרוגים ותגליות" }
   ],
   interests: [
     {
@@ -147,37 +147,54 @@ export const DEFAULT_PROJECTS = [
     title: "MH Link Manager Pro (MHLMP)",
     category: "אפליקציות Web",
     status: "PWA • בענן",
-    description: "מנהל קישורים חכם ומאובטח בענן עם בדיקת תקינות אתרים, זיהוי תקלות שרת, סריקת AI וגיבוי מלא.",
+    description: "מנהל קישורים חכם ומאובטח בענן עם בידוד מלא לכל משתמש ומערכת אישורי גישה. כולל סריקת זמינות עמוקה וזיהוי שגיאות שרת (504/502/404), זיהוי דומיינים בחניה, פענוח טלגרם ו-GitHub, ניתוח תמונות מסך ב-Vision AI, סל מחזור, תור אופליין וייבוא/ייצוא JSON ו-TXT.",
     liveUrl: "",
     repoUrl: "",
-    tags: ["PWA", "Firebase", "AI"],
-    image: "./icon.svg",
-    images: []
+    tags: ["PWA", "Firebase", "Multi-AI", "Vision AI"],
+    image: "./assets/project-mhlmp.png",
+    images: ["./assets/project-mhlmp.png"],
+    imageMode: "squircle"
   },
   {
     id: "proj-directors-cut",
     order: 2,
     title: "Meir Director's Cut",
     category: "אפליקציות Web",
-    status: "PWA • בענן",
-    description: "אפליקציית מעקב וגילוי לסרטים וסדרות עם החלקת כרטיסים, מעקב פרקים, טריילרים, התראות וסנכרון ענן.",
-    liveUrl: "",
+    status: "PWA • פעיל",
+    description: "אפליקציית מעקב וגילוי סרטים וסדרות בסגנון החלקת כרטיסים עם סנכרון ענן ולמידת טעם חכמה. כוללת עוזר קולנוע ב-Gemini AI, בורר 'מה לראות הערב?', מעקב עונות ופרקים, ציון משוקלל (IMDb/RT/MAL), נגן טריילרים עוקף חסימות, חוסם פרסומות מובנה, התראות פרקים חדשים וכרטיס שיתוף מעוצב.",
+    liveUrl: "https://meirdirectorscut.github.io/",
     repoUrl: "",
-    tags: ["PWA", "Media", "Cloud Sync"],
-    image: "./icon.svg",
-    images: []
+    tags: ["PWA", "Firebase", "TMDB & AI", "Ad-Shield"],
+    image: "./assets/project-directors-cut.png",
+    images: ["./assets/project-directors-cut.png"],
+    imageMode: "square"
   },
   {
-    id: "proj-automation",
+    id: "proj-tripmh",
     order: 3,
-    title: "כלי אוטומציה וסקריפטים",
-    category: "אוטומציה וכלים",
-    status: "כלי שולחן עבודה",
-    description: "סקריפטים וכלי עזר אישיים לשיפור העבודה היומיומית — כולל הקלטת מסך ודחיסה חכמה מואצת GPU.",
+    title: "TripMH – מתכנן טיול חכם",
+    category: "אפליקציות Web",
+    status: "PWA • אופליין",
+    description: "אפליקציית תכנון וניהול מסלולי טיול שעובדת גם באופליין מלא. כוללת לוח שנה אינטראקטיבי עם גרירת אירועים, מפות גוגל יומיות, מחשבון תקציב מפורט, מעקב הזמנות וייצוא תזכורות ליומן (ICS עם המרת שעון יפן JST), צ'ק-ליסט, טיפים, ייבוא/ייצוא CSV ומילון עם הקראה קולית.",
     liveUrl: "",
     repoUrl: "",
-    tags: ["Windows", "Automation", "GPU"],
-    image: "./icon.svg",
-    images: []
+    tags: ["PWA", "Offline-First", "CSV / ICS", "TTS"],
+    image: "./assets/project-tripmh.jpg",
+    images: ["./assets/project-tripmh.jpg"],
+    imageMode: "squircle"
+  },
+  {
+    id: "proj-hadad360",
+    order: 4,
+    title: "HADAD-360 – אתר עסקי + CMS חי",
+    category: "אתרים עסקיים",
+    status: "אתר חי • PWA",
+    description: "אתר תדמית עסקי מודרני (שיפוצים, השבחה ואחזקת מבנים) שבניתי כולל מערכת ניהול תוכן חיה ועריכה בזמן אמת ישירות על הדף, סנכרון ענן ב-Firestore, עוזר AI לניסוח וניתוח תמונות עבודה, גלריה חכמה עם איתור תמונות אוטומטי מ-GitHub, תיבת פניות לקוחות וגיבוי מלא.",
+    liveUrl: "https://hadad-360.github.io/",
+    repoUrl: "https://github.com/HADAD-360/HADAD-360.GITHUB.IO",
+    tags: ["Web + PWA", "Firebase CMS", "Live Edit", "AI"],
+    image: "./assets/project-hadad360.png",
+    images: ["./assets/project-hadad360.png"],
+    imageMode: "squircle"
   }
 ];
