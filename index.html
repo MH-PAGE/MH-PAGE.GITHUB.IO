@@ -722,6 +722,27 @@
     </div>
   </div>
 
+  <!-- First-Visit Legal & Copyright Notice Modal (למשתמשים רגילים בלבד — לא קופץ לאדמינים) -->
+  <div class="modal-backdrop" id="legal-notice-modal" role="dialog" aria-modal="true" aria-label="הודעת זכויות יוצרים והגבלת אחריות">
+    <div class="modal-box legal-modal-box">
+      <div class="modal-header">
+        <h3>⚖️ זכויות יוצרים ותנאי שימוש – MH-PAGE</h3>
+      </div>
+      <div class="modal-body">
+        <div class="legal-notice-card">
+          <p style="margin-top:0;"><strong>© כל הזכויות שמורות למאיר חדד (Meir Hadad)</strong></p>
+          <p>כל התכנים, האפליקציות, האתרים, העיצובים, הקוד, הכלים והמידע המוצגים באתר <strong>MH-PAGE</strong> שייכים לבעל האתר ומוגנים בזכויות יוצרים. אין להעתיק, לשכפל, להפיץ או לעשות בהם שימוש ללא אישור מראש.</p>
+          <hr style="border:none;border-top:1px solid var(--border);margin:12px 0;">
+          <p style="margin-bottom:0;"><strong>⚠️ הגבלת אחריות:</strong> כל שימוש באתר, באפליקציות, בכלים, בסקריפטים או בקישורים המופיעים בו נעשה <strong>על אחריות המשתמש בלבד</strong>. בעל האתר אינו נושא בכל אחריות לכל נזק, תקלה, אובדן מידע או תוצאה אחרת שתיגרם מהשימוש בהם.</p>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button type="button" id="legal-admin-shortcut-btn" class="btn btn-outline btn-xs">🔐 בעל האתר? התחבר</button>
+        <button type="button" id="legal-accept-btn" class="btn btn-primary btn-sm">✅ הבנתי ומאשר/ת כניסה</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-container" aria-live="polite"></div>
 
   <script type="module" src="./app.js"></script>
