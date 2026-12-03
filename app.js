@@ -398,7 +398,7 @@ function renderProfileAndHero() {
   setText("hero-badge", h.badge || "MEIR HADAD • PERSONAL HUB");
   setText("hero-headline", h.headline || "");
   setText("hero-description", h.description || "");
-  setText("hero-now-text", p.nowBuilding || "");
+  setText("hero-now-text", p.nowBuilding || p.tagline || "");
   setText("hero-primary-cta", h.primaryCta || "🚀 לאפליקציות והפרויקטים שלי");
   setText("hero-secondary-cta", h.secondaryCta || "💡 דברים מעניינים והמלצות");
 
@@ -411,7 +411,7 @@ function renderProfileAndHero() {
   setHref("contact-github-link", ghHref);
   setText("contact-github-link", p.githubUrl ? p.githubUrl.replace(/^https?:\/\//i, "") : "פרופיל GitHub");
   setText("contact-location", p.location || "ישראל");
-  setText("contact-status", p.nowBuilding || "");
+  setText("contact-status", p.nowBuilding || p.tagline || "");
 
   setText("footer-brand", `${p.brandKicker || "MH-PAGE"} • ${p.ownerName || "מאיר חדד"}`);
   setText("footer-year", `© ${new Date().getFullYear()} ${p.footerText || "נבנה ומתוחזק על ידי מאיר חדד"}`);
@@ -2079,18 +2079,22 @@ function initPwaAndServiceWorker() {
   });
 }
 
+function applyTheme(isDark) {
+  document.body.classList.toggle("dark-mode", isDark);
+  document.body.classList.toggle("light-mode", !isDark);
+  if ($("theme-toggle-btn")) $("theme-toggle-btn").textContent = isDark ? "☀️" : "🌙";
+}
+
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY);
-  const isDark = saved ? saved === "dark" : true; // מצב כהה אלגנטי כברירת מחדל
-  document.body.classList.toggle("dark-mode", isDark);
-  if ($("theme-toggle-btn")) $("theme-toggle-btn").textContent = isDark ? "☀️" : "🌙";
+  const isDark = saved ? saved === "dark" : true;
+  applyTheme(isDark);
 
   if ($("theme-toggle-btn")) {
     $("theme-toggle-btn").onclick = () => {
-      const nextDark = !document.body.classList.contains("dark-mode");
-      document.body.classList.toggle("dark-mode", nextDark);
+      const nextDark = document.body.classList.contains("light-mode");
+      applyTheme(nextDark);
       localStorage.setItem(THEME_KEY, nextDark ? "dark" : "light");
-      $("theme-toggle-btn").textContent = nextDark ? "☀️" : "🌙";
     };
   }
 }
@@ -2411,8 +2415,7 @@ function setupEventListeners() {
         }
         if (parsed.theme === "dark" || parsed.theme === "light") {
           localStorage.setItem(THEME_KEY, parsed.theme);
-          document.body.classList.toggle("dark-mode", parsed.theme === "dark");
-          if ($("theme-toggle-btn")) $("theme-toggle-btn").textContent = parsed.theme === "dark" ? "☀️" : "🌙";
+          applyTheme(parsed.theme === "dark");
         }
         showToast("✅ הגיבוי שוחזר ופורסם לענן בהצלחה!", "success");
         closeModal("admin-studio-modal");
