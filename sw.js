@@ -1,5 +1,5 @@
 // גרסה 1.0 (Instant Auto-Update + Self-Healing + Auth-Safe for MH-PAGE)
-const CACHE_NAME = 'MH-PAGE-v1.1';
+const CACHE_NAME = 'MH-PAGE-v1.2';
 
 const CORE_ASSETS = [
   './',
@@ -9,7 +9,11 @@ const CORE_ASSETS = [
   './firebase-config.js',
   './default-data.js',
   './app.js',
-  './icon.svg'
+  './icon.svg',
+  './assets/project-mhlmp.png',
+  './assets/project-directors-cut.png',
+  './assets/project-tripmh.jpg',
+  './assets/project-hadad360.png'
 ];
 
 async function fetchFresh(url) {
