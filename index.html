@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1120">
+  <title>MH-PAGE | מאיר חדד – אפליקציות, פרויקטים ודברים מעניינים</title>
+  <meta name="description" content="MH-PAGE – האתר האישי של מאיר חדד (Meir Hadad): אפליקציות Web ו-PWA, כלי אוטומציה, פרויקטים אישיים, תחומי עניין ודברים מעניינים מהרשת.">
+  <meta name="robots" content="index, follow">
+
+  <!-- PWA & Mobile App Support -->
+  <link rel="manifest" href="./manifest.json">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+
+  <!-- Open Graph / WhatsApp Preview -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="MH-PAGE | מאיר חדד – אפליקציות, פרויקטים ועולמות תוכן">
+  <meta property="og:description" content="כל האפליקציות, האתרים, הכלים והדברים המעניינים של מאיר חדד במקום אחד.">
+  <meta property="og:image" content="./icon.svg">
+  <meta property="og:locale" content="he_IL">
+
+  <!-- Fast Preconnects (Fonts + Firebase) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js">
+
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Person",
+    "name": "Meir Hadad",
+    "alternateName": "מאיר חדד",
+    "description": "האתר האישי MH-PAGE – אפליקציות, פרויקטים, כלים ודברים מעניינים.",
+    "email": "meirhadad74@gmail.com"
+  }
+  </script>
+</head>
+<body class="dark-mode">
+  <a href="#main-content" class="skip-link">דלג לתוכן המרכזי</a>
+
+  <!-- Admin Top Bar (מופיע רק לאחר התחברות מנהל מאומת) -->
+  <div id="admin-bar" class="admin-bar" hidden>
+    <div class="container admin-bar-inner">
+      <div class="admin-status-group">
+        <span class="sync-dot online" id="cloud-sync-dot"></span>
+        <strong id="admin-user-label">מצב ניהול</strong>
+        <span id="cloud-sync-label" style="opacity:0.85;font-size:0.84rem;">מסונכרן לענן ✓</span>
+      </div>
+      <div class="admin-bar-actions">
+        <button type="button" id="toggle-live-edit-btn" class="btn btn-outline-light btn-xs">🪄 מצב עריכה חי בדף</button>
+        <button type="button" id="open-admin-studio-btn" class="btn btn-primary btn-xs">
+          ⚙️ ניהול מלא
+          <span id="new-messages-badge" class="badge-pill" hidden>0</span>
+        </button>
+        <button type="button" id="admin-logout-btn" class="btn btn-outline-light btn-xs">🚪 התנתק</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand-logo" aria-label="MH-PAGE - מאיר חדד">
+        <img src="./icon.svg" alt="" class="brand-mark" width="46" height="46">
+        <div class="brand-text">
+          <span class="brand-kicker" id="brand-kicker">MH-PAGE</span>
+          <span class="brand-title"><span id="brand-first">מאיר</span> <span id="brand-last" class="gold-accent">חדד</span></span>
+          <span class="brand-sub" id="brand-subtitle">אפליקציות, פרויקטים ודברים מעניינים</span>
+        </div>
+      </a>
+
+      <nav class="main-nav" id="main-nav" aria-label="תפריט ראשי">
+        <a href="#projects">אפליקציות ופרויקטים</a>
+        <a href="#interests">תחומי עניין</a>
+        <a href="#curated">דברים מעניינים</a>
+        <a href="#highlights">אודות וסטאק</a>
+        <a href="#faq">שאלות</a>
+        <a href="#contact">יצירת קשר</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" id="header-share-btn" class="icon-toggle-btn" title="שתף את האתר" aria-label="שתף את האתר">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+        </button>
+        <button type="button" id="theme-toggle-btn" class="icon-toggle-btn" title="החלף מצב יום/לילה" aria-label="החלף מצב תצוגה">☀️</button>
+        <a id="header-github-btn" href="https://github.com" target="_blank" rel="noopener noreferrer" class="btn btn-navy btn-sm btn-header-phone">🐙 GitHub</a>
+        <a id="header-contact-btn" href="#contact" class="btn btn-primary btn-sm btn-header-wa">✉️ דבר איתי</a>
+        <button type="button" class="menu-toggle" id="menu-toggle" aria-label="פתח תפריט" aria-expanded="false" aria-controls="main-nav">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- Hero -->
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="hero-top-badges">
+            <div class="hero-badge" id="hero-badge">MEIR HADAD • PERSONAL HUB</div>
+            <button type="button" id="install-pwa-btn" class="install-pwa-btn">📲 התקן אפליקציה</button>
+            <button type="button" id="hero-share-btn" class="hero-share-btn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+              <span>שתף את האתר</span>
+            </button>
+          </div>
+
+          <h1 id="hero-headline">המקום המרכזי לכל האפליקציות, הפרויקטים והדברים המעניינים שלי</h1>
+          <p class="hero-desc" id="hero-description">ברוכים הבאים ל-MH-PAGE — הבית הדיגיטלי של מאיר חדד. כאן תמצאו גישה מהירה לאפליקציות Web שבניתי, כלי אוטומציה, תחומי עניין וקישורים שווים שאני אוסף ומשתף.</p>
+
+          <div class="hero-promise" id="hero-now-box">
+            <span aria-hidden="true">⚡</span>
+            <span id="hero-now-text">בבנייה עכשיו: שדרוג אפליקציות PWA, אוטומציות חכמות וכלים מבוססי AI.</span>
+          </div>
+
+          <div class="hero-ctas">
+            <a id="hero-primary-cta" href="#projects" class="btn btn-primary btn-lg">🚀 לאפליקציות והפרויקטים שלי</a>
+            <a id="hero-secondary-cta" href="#curated" class="btn btn-outline-light btn-lg">💡 דברים מעניינים והמלצות</a>
+          </div>
+
+          <div class="hero-phone-wrap">
+            <a id="hero-quick-link" href="mailto:meirhadad74@gmail.com" class="hero-phone-direct">
+              <span id="hero-quick-prompt">יש רעיון, פידבק או שאלה? כתבו לי:</span>
+              <strong id="hero-quick-email">meirhadad74@gmail.com</strong>
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-media">
+          <div class="hero-card hero-showcase" id="hero-showcase">
+            <img id="hero-featured-img" src="./icon.svg" alt="פרויקטים נבחרים ב-MH-PAGE" loading="eager">
+            <span class="hero-slide-badge" id="hero-slide-cat">פרויקט נבחר</span>
+            <button type="button" class="hero-slide-nav hero-slide-prev" id="hero-prev-btn" aria-label="פרויקט קודם">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <button type="button" class="hero-slide-nav hero-slide-next" id="hero-next-btn" aria-label="פרויקט הבא">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <div class="hero-card-caption">
+              <div class="hero-slide-meta">
+                <span id="hero-slide-status"></span>
+                <span id="hero-slide-counter"></span>
+              </div>
+              <strong id="hero-featured-caption">פרויקטים ואפליקציות</strong>
+              <p id="hero-slide-desc"></p>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <div class="hero-dots" id="hero-dots" aria-label="בחירת פרויקט"></div>
+                <a id="hero-slide-open-btn" href="#projects" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs" hidden>🚀 פתח קישור</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Stats -->
+    <section class="stats-section" aria-label="נתונים מהירים">
+      <div class="container">
+        <div class="stats-grid" id="stats-grid"></div>
+      </div>
+    </section>
+
+    <!-- Projects & Apps Launcher -->
+    <section class="section" id="projects">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">האפליקציות והאתרים שלי</span>
+          <h2>פרויקטים שבניתי</h2>
+          <p>גישה ישירה לכל האפליקציות, האתרים וכלי האוטומציה — לחצו לפתיחה מיידית או להגדלת צילום המסך.</p>
+        </div>
+        <div class="filter-bar" id="project-filters" role="tablist" aria-label="סינון פרויקטים לפי קטגוריה"></div>
+        <div class="projects-grid" id="projects-grid"></div>
+      </div>
+    </section>
+
+    <!-- Interests & Worlds -->
+    <section class="section section-alt" id="interests">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">עולמות תוכן</span>
+          <h2>דברים שמעניינים אותי</h2>
+          <p>התחומים שבהם אני יוצר, חוקר, מתנסה ומבלה את הזמן הפנוי שלי.</p>
+        </div>
+        <div class="services-grid" id="interests-grid"></div>
+      </div>
+    </section>
+
+    <!-- Curated Interesting Finds & Tools -->
+    <section class="section" id="curated">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">שווה להכיר</span>
+          <h2>דברים מעניינים, כלים והמלצות</h2>
+          <p>אוסף מתעדכן של אתרים שימושיים, תגליות טכנולוגיות, ציוד, מדיה והמלצות אישיות.</p>
+        </div>
+        <div class="filter-bar" id="curated-filters" role="tablist" aria-label="סינון המלצות לפי קטגוריה"></div>
+        <div class="testimonials-grid" id="curated-grid"></div>
+      </div>
+    </section>
+
+    <!-- Highlights / About & Stack -->
+    <section class="section section-navy" id="highlights">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">מאחורי הקלעים</span>
+          <h2>הגישה והכלים שלי</h2>
+          <p>איך אני בונה את האפליקציות שלי, מה חשוב לי בחוויית המשתמש ומה נמצא על שולחן העבודה.</p>
+        </div>
+        <div class="process-grid" id="highlights-grid"></div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">טוב לדעת</span>
+          <h2>שאלות נפוצות</h2>
+          <p>כמה תשובות קצרות על האתר, הפרויקטים והאפליקציות שלי.</p>
+        </div>
+        <div class="faq-list" id="faq-list"></div>
+      </div>
+    </section>
+
+    <!-- Contact -->
+    <section class="section section-alt" id="contact">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">שמרו על קשר</span>
+          <h2>דברו איתי</h2>
+          <p>יש לכם רעיון לפרויקט, המלצה מגניבה או פידבק על אחת האפליקציות? אשמח לשמוע.</p>
+        </div>
+
+        <div class="contact-grid">
+          <div class="contact-info-card">
+            <h3>דרכי יצירת קשר וקישורים</h3>
+            <p>אפשר למצוא אותי בגיטהאב, לשלוח מייל ישיר או להשאיר הודעה כאן באתר.</p>
+            <ul class="contact-list">
+              <li>
+                <div class="contact-list-icon" aria-hidden="true">✉️</div>
+                <div class="contact-list-text">
+                  <span>דוא"ל ישיר</span>
+                  <a id="contact-email-link" href="mailto:meirhadad74@gmail.com" class="ltr-val">meirhadad74@gmail.com</a>
+                </div>
+              </li>
+              <li>
+                <div class="contact-list-icon" aria-hidden="true">🐙</div>
+                <div class="contact-list-text">
+                  <span>GitHub</span>
+                  <a id="contact-github-link" href="https://github.com" target="_blank" rel="noopener noreferrer" class="ltr-val">פרופיל GitHub</a>
+                </div>
+              </li>
+              <li>
+                <div class="contact-list-icon" aria-hidden="true">📍</div>
+                <div class="contact-list-text">
+                  <span>מיקום</span>
+                  <strong id="contact-location">ישראל</strong>
+                </div>
+              </li>
+              <li>
+                <div class="contact-list-icon" aria-hidden="true">⚡</div>
+                <div class="contact-list-text">
+                  <span>סטטוס נוכחי</span>
+                  <strong id="contact-status">בונה אפליקציות Web, כלים ואוטומציות</strong>
+                </div>
+              </li>
+            </ul>
+            <div id="social-links" style="display:flex;gap:10px;flex-wrap:wrap;"></div>
+          </div>
+
+          <div class="contact-form-card">
+            <h3>השארת הודעה מהירה</h3>
+            <p>ההודעה נשמרת ישירות בתיבה האישית שלי בענן (ואפשר גם לשלוח במייל).</p>
+            <form id="message-form" novalidate>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="msg-name">שם *</label>
+                  <input type="text" id="msg-name" required placeholder="איך קוראים לך?">
+                </div>
+                <div class="form-group">
+                  <label for="msg-contact">מייל / טלגרם / טלפון לחזרה</label>
+                  <input type="text" id="msg-contact" placeholder="אופציונלי" dir="ltr">
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="msg-topic">נושא</label>
+                <select id="msg-topic">
+                  <option value="פידבק על אפליקציה / אתר">פידבק על אפליקציה / אתר</option>
+                  <option value="רעיון או הצעה לשיתוף פעולה">רעיון או הצעה לשיתוף פעולה</option>
+                  <option value="המלצה על קישור / כלי מעניין">המלצה על קישור / כלי מעניין</option>
+                  <option value="סתם להגיד שלום">סתם להגיד שלום</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="msg-details">הודעה *</label>
+                <textarea id="msg-details" rows="4" required placeholder="כתבו כאן מה שבא לכם לשתף..."></textarea>
+              </div>
+              <div class="form-actions">
+                <button type="submit" id="send-msg-btn" class="btn btn-primary">📩 שלח הודעה</button>
+                <button type="button" id="send-mail-btn" class="btn btn-outline">✉️ פתח במייל</button>
+              </div>
+              <div id="form-status" class="form-status" role="status" aria-live="polite"></div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong id="footer-brand" style="color:#fff">MH-PAGE • מאיר חדד</strong>
+        <span style="margin-inline:8px;opacity:0.4">|</span>
+        <span id="footer-year"></span>
+      </div>
+      <div class="footer-links">
+        <a href="#projects">פרויקטים</a>
+        <a href="#interests">תחומי עניין</a>
+        <a href="#curated">מעניין</a>
+        <a href="#contact">קשר</a>
+        <button type="button" id="footer-share-btn" class="admin-trigger-btn">📤 שתף</button>
+        <button type="button" id="open-admin-entry-btn" class="admin-trigger-btn">🔐 ניהול אתר</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Smart Scroll Up / Down Dock -->
+  <div class="scroll-dock" id="scroll-dock" aria-label="ניווט מהיר בדף">
+    <button type="button" class="scroll-btn" id="scroll-top-btn" title="גלילה לראש הדף" aria-label="גלילה לראש הדף">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+    </button>
+    <span class="scroll-dock-divider" id="scroll-dock-divider" aria-hidden="true"></span>
+    <button type="button" class="scroll-btn" id="scroll-bottom-btn" title="גלילה לתחתית הדף" aria-label="גלילה לתחתית הדף">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+  </div>
+
+  <!-- Mobile Sticky Action Bar -->
+  <div class="mobile-sticky-bar" aria-label="ניווט מהיר במובייל">
+    <a href="#projects" class="btn btn-primary">🚀 פרויקטים</a>
+    <a href="#curated" class="btn btn-navy">💡 מעניין</a>
+    <button type="button" id="mobile-share-btn" class="btn btn-outline mobile-share-btn" aria-label="שתף את האתר" title="שתף את האתר">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+    </button>
+  </div>
+
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="תצוגת תמונה מוגדלת">
+    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="סגור">✕</button>
+    <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev" aria-label="תמונה קודמת">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+    <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next" aria-label="תמונה הבאה">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
+    <div class="lightbox-content">
+      <img id="lightbox-img" src="" alt="">
+      <div class="lightbox-caption">
+        <h3 id="lightbox-title"></h3>
+        <p id="lightbox-desc"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Login Modal -->
+  <div class="modal-backdrop" id="admin-login-modal" role="dialog" aria-modal="true" aria-label="התחברות לניהול האתר">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>🔐 כניסת בעל האתר – MH-PAGE</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="admin-login-modal" aria-label="סגור">✕</button>
+      </div>
+      <div class="modal-body" style="text-align:center;">
+        <p style="margin-top:0;color:var(--text-muted);">
+          העריכה, הוספת הפרויקטים והגישה לתיבת ההודעות פתוחות אך ורק לחשבון ה-Google של מאיר חדד.
+        </p>
+        <div id="admin-login-warning" style="display:none;margin-bottom:14px;padding:12px;border-radius:10px;background:rgba(217,56,56,0.12);color:#EF4444;font-size:0.9rem;font-weight:600;"></div>
+        <button type="button" id="google-admin-login-btn" class="google-btn">
+          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="20" height="20" alt="" style="background:#fff;border-radius:50%;padding:2px;">
+          <span>התחברות מאובטחת עם Google</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Studio Modal (Full CMS) -->
+  <div class="modal-backdrop" id="admin-studio-modal" role="dialog" aria-modal="true" aria-label="עורך תוכן MH-PAGE">
+    <div class="modal-box modal-xl">
+      <div class="modal-header">
+        <h3>🛠️ מערכת ניהול חיה – MH-PAGE</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="admin-studio-modal" aria-label="סגור">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="admin-tabs" role="tablist">
+          <button type="button" class="admin-tab-btn active" data-admin-tab="panel-projects">🚀 אפליקציות ופרויקטים</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-profile">👤 פרופיל, פתיחה וכותרות</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-interests">🎯 תחומי עניין, נתונים והיילייטס</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-curated">💡 דברים מעניינים ושאלות</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-ai">✨ עוזר AI</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-messages">📩 הודעות <span id="tab-messages-count" class="badge-pill" hidden>0</span></button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-backup">💾 גיבוי</button>
+        </div>
+
+        <!-- Projects Panel -->
+        <div class="admin-panel active" id="panel-projects">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+            <p style="margin:0;color:var(--text-muted);font-size:0.92rem;">כל פרויקט או אפליקציה שתוסיף יופיע מיד בגלריה ובמצגת שבראש הדף עם קישור ישיר להפעלה.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <label class="btn btn-navy btn-sm">
+                📸 העלאת צילומי מסך יחד
+                <input type="file" id="admin-multi-upload-input" accept="image/*" multiple hidden>
+              </label>
+              <button type="button" id="admin-add-project-btn" class="btn btn-primary btn-sm">+ הוסף אפליקציה / פרויקט</button>
+            </div>
+          </div>
+          <div id="admin-projects-list"></div>
+        </div>
+
+        <!-- Profile & Hero Panel -->
+        <div class="admin-panel" id="panel-profile">
+          <div class="editor-card">
+            <h4 style="margin:0 0 12px;">פרופיל אישי, קישורים ושיתוף</h4>
+            <div class="form-row">
+              <div class="form-group"><label>שם מותג עליון (MH-PAGE)</label><input id="ed-brandKicker" dir="ltr" placeholder="MH-PAGE"></div>
+              <div class="form-group"><label>שם האתר בלשונית הדפדפן</label><input id="ed-siteTitle" placeholder="MH-PAGE | מאיר חדד"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>שם פרטי בלוגו</label><input id="ed-brandFirst"></div>
+              <div class="form-group"><label>שם משפחה (מודגש)</label><input id="ed-brandLast"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>תת-כותרת בלוגו</label><input id="ed-subtitle"></div>
+              <div class="form-group"><label>שם מלא</label><input id="ed-ownerName"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>דוא"ל</label><input id="ed-email" dir="ltr"></div>
+              <div class="form-group"><label>מיקום</label><input id="ed-location"></div>
+            </div>
+            <div class="form-group"><label>סטטוס נוכחי ("מה בבנייה עכשיו")</label><input id="ed-nowBuilding"></div>
+            <div class="form-row">
+              <div class="form-group"><label>קישור GitHub</label><input id="ed-githubUrl" dir="ltr" placeholder="https://github.com/username"></div>
+              <div class="form-group"><label>קישור Telegram / LinkedIn (אופציונלי)</label><input id="ed-telegramUrl" dir="ltr" placeholder="https://t.me/..."></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>קישור נוסף (YouTube / X / Instagram)</label><input id="ed-extraSocialUrl" dir="ltr"></div>
+              <div class="form-group"><label>שם הקישור הנוסף</label><input id="ed-extraSocialLabel" placeholder="YouTube / X"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>כותרת בשיתוף האתר</label><input id="ed-shareTitle"></div>
+              <div class="form-group"><label>הודעה בשיתוף האתר</label><input id="ed-shareText"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>טקסט שורה תחתונה (Footer)</label><input id="ed-footerText"></div>
+              <div class="form-group"><label>כתובת Formspree (אופציונלי להתראות מייל)</label><input id="ed-formspreeEndpoint" dir="ltr" placeholder="https://formspree.io/f/xxxxxx"></div>
+            </div>
+          </div>
+
+          <div class="editor-card">
+            <div class="editor-card-head">
+              <h4 style="margin:0;">אזור פתיחה עליון (Hero)</h4>
+              <button type="button" id="ai-polish-hero-btn" class="btn btn-ai btn-xs">✨ שפר פתיחה עם AI</button>
+            </div>
+            <div class="form-group"><label>תגית עליונה</label><input id="ed-hero-badge"></div>
+            <div class="form-group"><label>כותרת ראשית</label><input id="ed-hero-headline"></div>
+            <div class="form-group"><label>תיאור קצר</label><textarea id="ed-hero-description" rows="3"></textarea></div>
+            <div class="form-row">
+              <div class="form-group"><label>טקסט כפתור ראשי</label><input id="ed-hero-primaryCta"></div>
+              <div class="form-group"><label>טקסט כפתור משני</label><input id="ed-hero-secondaryCta"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>שורת קריאה ליצירת קשר</label><input id="ed-hero-quickPrompt"></div>
+              <div class="form-group"><label>מהירות החלפת מצגת (בשניות)</label><input id="ed-hero-slideInterval" type="number" min="2" max="20" step="0.5" dir="ltr"></div>
+            </div>
+          </div>
+
+          <div class="editor-card">
+            <h4 style="margin:0 0 12px;">עריכת כותרות כל הסקציות באתר</h4>
+            <div id="admin-sections-editor"></div>
+          </div>
+        </div>
+
+        <!-- Interests, Stats & Highlights Panel -->
+        <div class="admin-panel" id="panel-interests">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h4 style="margin:0;">תחומי עניין ועולמות תוכן</h4>
+            <button type="button" id="admin-add-interest-btn" class="btn btn-primary btn-sm">+ הוסף תחום עניין</button>
+          </div>
+          <div id="admin-interests-list"></div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px;">
+            <h4 style="margin:0;">קוביות נתונים מתחת לפתיחה</h4>
+            <button type="button" id="admin-add-stat-btn" class="btn btn-primary btn-sm">+ הוסף נתון</button>
+          </div>
+          <div id="admin-stats-list"></div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px;">
+            <h4 style="margin:0;">הגישה והכלים שלי (כרטיסי היילייטס)</h4>
+            <button type="button" id="admin-add-highlight-btn" class="btn btn-primary btn-sm">+ הוסף כרטיס</button>
+          </div>
+          <div id="admin-highlights-list"></div>
+        </div>
+
+        <!-- Curated Finds & FAQ Panel -->
+        <div class="admin-panel" id="panel-curated">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h4 style="margin:0;">דברים מעניינים, כלים והמלצות</h4>
+            <button type="button" id="admin-add-curated-btn" class="btn btn-primary btn-sm">+ הוסף פריט מעניין</button>
+          </div>
+          <div id="admin-curated-list"></div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px;">
+            <h4 style="margin:0;">שאלות נפוצות</h4>
+            <button type="button" id="admin-add-faq-btn" class="btn btn-primary btn-sm">+ הוסף שאלה</button>
+          </div>
+          <div id="admin-faqs-list"></div>
+        </div>
+
+        <!-- AI Assistant Panel -->
+        <div class="admin-panel" id="panel-ai">
+          <div class="editor-card">
+            <h4 style="margin:0 0 8px;">✨ מנועי AI חינמיים (מסונכרן לענן לאדמין בלבד)</h4>
+            <p style="margin:0 0 14px;color:var(--text-muted);font-size:0.88rem;">
+              המפתחות נשמרים באוסף הפרטי <code>adminSecrets/aiConfig</code> (גלוי לך בלבד ונטען אוטומטית בכל מכשיר).
+              מפתח חינמי מ-<strong>Google Gemini</strong> מאפשר ל-AI לראות צילומי מסך של האפליקציות שלך ולכתוב להן תיאור מדויק.
+            </p>
+            <div class="form-group">
+              <label for="ai-provider-select">מנוע ראשי מועדף</label>
+              <select id="ai-provider-select">
+                <option value="auto">🔄 אוטומטי (מנסה את כל הזמינים בגיבוי)</option>
+                <option value="gemini">🔹 Google Gemini (חינמי + קורא תמונות!)</option>
+                <option value="groq">⚡ Groq – Llama 3.3 (חינמי ומהיר מאוד)</option>
+                <option value="openrouter">🌐 OpenRouter (מודלים חינמיים)</option>
+                <option value="grok">✖️ xAI Grok</option>
+                <option value="openai">💬 ChatGPT / OpenAI</option>
+                <option value="free">🆓 חינמי ללא מפתח (Pollinations)</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="ai-key-gemini">🔹 Google Gemini</label>
+                <div class="api-key-row">
+                  <input type="password" id="ai-key-gemini" dir="ltr" placeholder="הדבק מפתח AIza...">
+                  <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs api-key-btn">🔑 קבל מפתח</a>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="ai-key-groq">⚡ Groq – Llama 3.3</label>
+                <div class="api-key-row">
+                  <input type="password" id="ai-key-groq" dir="ltr" placeholder="הדבק מפתח gsk_...">
+                  <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs api-key-btn">🔑 קבל מפתח</a>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="ai-key-openrouter">🌐 OpenRouter</label>
+                <div class="api-key-row">
+                  <input type="password" id="ai-key-openrouter" dir="ltr" placeholder="הדבק מפתח sk-or-...">
+                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs api-key-btn">🔑 קבל מפתח</a>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="ai-key-grok">✖️ xAI Grok</label>
+                <div class="api-key-row">
+                  <input type="password" id="ai-key-grok" dir="ltr" placeholder="הדבק מפתח xai-...">
+                  <a href="https://console.x.ai/" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs api-key-btn">🔑 קבל מפתח</a>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="ai-key-openai">💬 ChatGPT / OpenAI</label>
+              <div class="api-key-row">
+                <input type="password" id="ai-key-openai" dir="ltr" placeholder="הדבק מפתח sk-...">
+                <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs api-key-btn">🔑 קבל מפתח</a>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+              <button type="button" id="ai-save-keys-btn" class="btn btn-navy btn-sm">☁️ שמור הגדרות ומפתחות AI בענן</button>
+              <button type="button" id="ai-test-btn" class="btn btn-outline btn-sm">🔍 בדוק חיבור AI</button>
+              <span id="ai-test-status" style="font-size:0.86rem;font-weight:700;"></span>
+            </div>
+          </div>
+
+          <div class="editor-card">
+            <h4 style="margin:0 0 8px;">✍️ כתיבה וניסוח חופשי עם AI</h4>
+            <p style="margin:0 0 12px;color:var(--text-muted);font-size:0.88rem;">כתוב כמה מילים גולמיות על פרויקט, כלי מגניב או רעיון וה-AI ינסח את זה בצורה טבעית, חדה וזורמת.</p>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="ai-sandbox-type">סוג הטקסט</label>
+                <select id="ai-sandbox-type">
+                  <option value="project">תיאור אפליקציה / פרויקט</option>
+                  <option value="curated">המלצה על כלי / קישור מעניין</option>
+                  <option value="interest">תיאור תחום עניין</option>
+                  <option value="bio">טקסט אודות / פתיחה אישית</option>
+                  <option value="share">טקסט שיתוף לפוסט או וואטסאפ</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="ai-sandbox-tone">סגנון</label>
+                <select id="ai-sandbox-tone">
+                  <option value="טבעי, אישי וחד בגובה העיניים">טבעי, אישי וחד</option>
+                  <option value="מקצועי ומרשים לפורטפוליו טכנולוגי">מקצועי לפורטפוליו</option>
+                  <option value="קצר ותמציתי">קצר ותמציתי</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="ai-sandbox-input">הפרטים הגולמיים שלך</label>
+              <textarea id="ai-sandbox-input" rows="3" placeholder="לדוגמה: בניתי אפליקציית PWA שמנהלת את כל הקישורים שלי בענן עם סריקת AI וזיהוי אתרים מתים..."></textarea>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+              <button type="button" id="ai-sandbox-run-btn" class="btn btn-ai btn-sm">✨ נסח עבורי עם AI</button>
+              <button type="button" id="ai-sandbox-copy-btn" class="btn btn-outline btn-sm" hidden>📋 העתק תוצאה</button>
+            </div>
+            <textarea id="ai-sandbox-output" class="ai-output-box" rows="4" placeholder="התוצאה תופיע כאן..." hidden></textarea>
+          </div>
+        </div>
+
+        <!-- Messages Inbox Panel -->
+        <div class="admin-panel" id="panel-messages">
+          <p style="margin-top:0;color:var(--text-muted);font-size:0.92rem;">כל ההודעות שנשלחו דרך הטופס באתר מופיעות כאן בזמן אמת (גלוי לך בלבד).</p>
+          <div id="admin-messages-list"></div>
+        </div>
+
+        <!-- Backup Panel -->
+        <div class="admin-panel" id="panel-backup">
+          <div class="editor-card">
+            <h4 style="margin:0 0 10px;">ייצוא, ייבוא ואתחול נתונים</h4>
+            <p style="color:var(--text-muted);font-size:0.92rem;">קובץ הגיבוי כולל את כל נתוני MH-PAGE, הפרויקטים, התמונות, ההמלצות, ההודעות וכל מפתחות ה-API שלך (שמור במקום פרטי).</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="button" id="export-backup-btn" class="btn btn-navy btn-sm">📤 הורד גיבוי JSON מלא</button>
+              <label class="btn btn-outline btn-sm">
+                📥 ייבוא גיבוי JSON לענן
+                <input type="file" id="import-backup-file" accept=".json" hidden>
+              </label>
+              <button type="button" id="seed-default-cloud-btn" class="btn btn-outline btn-sm">☁️ טען נתוני פתיחה לענן</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span style="font-size:0.85rem;color:var(--text-muted);">כל השינויים נשמרים ב-Cloud Firestore ומתעדכנים בזמן אמת.</span>
+        <div style="display:flex;gap:10px;">
+          <button type="button" class="btn btn-outline btn-sm" data-close-modal="admin-studio-modal">סגור</button>
+          <button type="button" id="save-all-config-btn" class="btn btn-primary btn-sm">💾 שמור ופרסם שינויים לענן</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PWA Install Guide Modal -->
+  <div class="modal-backdrop" id="pwa-install-modal" role="dialog" aria-modal="true" aria-label="התקנת אפליקציית MH-PAGE">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>📲 התקנת MH-PAGE כאפליקציה</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="pwa-install-modal" aria-label="סגור">✕</button>
+      </div>
+      <div class="modal-body" id="pwa-install-guide-body" style="line-height:1.7;"></div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-primary btn-sm" data-close-modal="pwa-install-modal">הבנתי, תודה</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Share Modal -->
+  <div class="modal-backdrop" id="share-modal" role="dialog" aria-modal="true" aria-label="שיתוף MH-PAGE">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>📤 שיתוף MH-PAGE</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="share-modal" aria-label="סגור">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-top:0;color:var(--text-muted);font-size:0.93rem;">שתפו את MH-PAGE בלחיצה אחת:</p>
+        <div class="share-url-box">
+          <input type="text" id="share-url-input" readonly dir="ltr" aria-label="קישור האתר">
+          <button type="button" id="share-copy-btn" class="btn btn-primary btn-sm">📋 העתק</button>
+        </div>
+        <div class="share-mail-row">
+          <input type="email" id="share-mail-to" dir="ltr" placeholder="מייל הנמען לשליחה (אופציונלי)" aria-label="כתובת מייל הנמען">
+          <button type="button" id="share-mail-owner-btn" class="btn btn-outline btn-xs" title="מלא את המייל שלי">למייל שלי</button>
+        </div>
+        <div class="share-grid">
+          <a id="share-wa-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-wa">💬 וואטסאפ</a>
+          <a id="share-tg-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-tg">✈️ טלגרם</a>
+          <a id="share-fb-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-fb">📘 פייסבוק</a>
+          <a id="share-mail-link" href="#" class="share-option-btn share-mail">✉️ שלח במייל</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Inline Edit Drawer -->
+  <div class="live-edit-drawer" id="live-edit-drawer" hidden role="dialog" aria-label="עריכה חיה בזמן אמת">
+    <div class="live-edit-drawer-head">
+      <strong id="live-edit-title">✏️ עריכה חיה</strong>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button type="button" id="live-edit-ai-btn" class="btn btn-ai btn-xs" hidden>✨ נסח עם AI</button>
+        <button type="button" id="live-edit-cancel-x" class="modal-close-btn" aria-label="סגור וביטול">✕</button>
+      </div>
+    </div>
+    <div class="live-edit-drawer-body" id="live-edit-fields"></div>
+    <div class="live-edit-drawer-foot">
+      <button type="button" id="live-edit-cancel-btn" class="btn btn-outline btn-xs">↩️ בטל שינוי</button>
+      <button type="button" id="live-edit-save-btn" class="btn btn-primary btn-xs">💾 שמור ופרסם לענן</button>
+    </div>
+  </div>
+
+  <div id="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
