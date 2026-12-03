@@ -498,11 +498,23 @@ function renderProjects(category = "הכל") {
     `;
   }).join("");
 
+  gridEl.classList.toggle("grid-balanced-2", state.filteredProjects.length === 2 || state.filteredProjects.length === 4);
+
   gridEl.querySelectorAll("[data-open-lightbox]").forEach((thumb) => {
+    const idx = Number(thumb.dataset.openLightbox);
+    const proj = state.filteredProjects[idx];
+    const imgEl = thumb.querySelector("img");
+    const firstImg = getProjectImages(proj)[0] || "";
+    const mode = proj?.imageMode || (/assets\/project-/i.test(firstImg) ? "squircle" : "");
+    if (mode === "squircle" || mode === "square") {
+      thumb.classList.add("is-app-icon");
+      imgEl?.classList.add(mode === "square" ? "is-square-icon" : "is-squircle-icon");
+    }
+
     const open = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      openLightboxForProject(Number(thumb.dataset.openLightbox));
+      openLightboxForProject(idx);
     };
     thumb.addEventListener("click", open);
     thumb.addEventListener("keydown", (e) => {
@@ -625,8 +637,9 @@ function buildHeroSlidesPool() {
         image: img || "./icon.svg",
         title: p.title || "פרויקט אישי",
         category: p.category || "אפליקציה",
-        status: p.status || "",
+       status: p.status || "",
         liveUrl: normalizeUrl(p.liveUrl),
+        imageMode: p.imageMode || (/assets\/project-/i.test(img || "") ? "squircle" : ""),
         description: p.description || ""
       });
     });
@@ -659,6 +672,11 @@ function renderHeroSlide(index, animate = true) {
     imgEl.src = slideSrc;
     imgEl.classList.toggle("is-placeholder-logo", String(slideSrc).includes("icon.svg"));
     imgEl.alt = slide.title;
+    const heroCard = $("hero-showcase");
+    const isIconSlide = slide.imageMode === "squircle" || slide.imageMode === "square";
+    heroCard?.classList.toggle("is-app-icon", isIconSlide);
+    imgEl.classList.toggle("is-squircle-icon", slide.imageMode === "squircle");
+    imgEl.classList.toggle("is-square-icon", slide.imageMode === "square");
     if ($("hero-slide-cat")) $("hero-slide-cat").textContent = slide.category || "פרויקט";
     if ($("hero-featured-caption")) $("hero-featured-caption").textContent = slide.title || "";
     if ($("hero-slide-status")) $("hero-slide-status").textContent = slide.status ? `● ${slide.status}` : "";
@@ -1639,6 +1657,7 @@ async function persistSingleProject(proj, fallbackOrder = 1) {
     description: (proj.description || "").trim(),
     image: imgs[0] || "./icon.svg",
     images: imgs,
+    imageMode: (imgs[0] && /assets\/project-/i.test(imgs[0])) ? (proj.imageMode || "squircle") : "",
     order: Number(proj.order ?? fallbackOrder),
     hidden: false
   };
@@ -2062,6 +2081,7 @@ async function seedDefaultDataToCloud() {
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, "siteConfig", "main"), DEFAULT_SITE_CONFIG);
+    batch.delete(doc(db, "projects", "proj-automation"));
     DEFAULT_PROJECTS.forEach((p) => {
       const { id, ...rest } = p;
       batch.set(doc(db, "projects", id), rest);
