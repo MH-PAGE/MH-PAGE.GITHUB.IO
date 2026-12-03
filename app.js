@@ -785,6 +785,7 @@ function buildHeroSlidesPool() {
         category: p.category || "אפליקציה",
        status: p.status || "",
         liveUrl: normalizeUrl(p.liveUrl),
+        repoUrl: normalizeUrl(p.repoUrl),
         imageMode: p.imageMode || (/assets\/project-/i.test(img || "") ? "squircle" : ""),
         description: p.description || ""
       });
@@ -805,12 +806,46 @@ function buildHeroSlidesPool() {
   return finalPool;
 }
 
+function syncHeroOpenButton(slide) {
+  const openBtn = $("hero-slide-open-btn");
+  if (!openBtn) return;
+  const targetUrl = normalizeUrl(slide?.liveUrl || slide?.repoUrl || "");
+  if (targetUrl) {
+    openBtn.href = targetUrl;
+    openBtn.textContent = slide?.liveUrl ? "🚀 פתח אפליקציה" : "🐙 קוד ב-GitHub";
+    openBtn.hidden = false;
+    openBtn.style.display = "";
+    openBtn.onclick = (e) => {
+      e.stopPropagation();
+      const activeSlide = state.heroSlides[state.heroSlideIndex];
+      const liveNow = normalizeUrl(activeSlide?.liveUrl || activeSlide?.repoUrl || "");
+      if (!liveNow) {
+        e.preventDefault();
+        return;
+      }
+      openBtn.href = liveNow;
+    };
+  } else {
+    openBtn.removeAttribute("href");
+    openBtn.hidden = true;
+    openBtn.style.display = "none";
+    openBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); };
+  }
+}
+
 function renderHeroSlide(index, animate = true) {
   if (!state.heroSlides.length) return;
+  if (state.heroFadeTimer) {
+    clearTimeout(state.heroFadeTimer);
+    state.heroFadeTimer = null;
+  }
   state.heroSlideIndex = ((index % state.heroSlides.length) + state.heroSlides.length) % state.heroSlides.length;
   const slide = state.heroSlides[state.heroSlideIndex];
   const imgEl = $("hero-featured-img");
   if (!imgEl) return;
+
+  // מעדכן את הכפתור והקישור מיד כדי שגם בלחיצה מהירה ייפתח תמיד האתר הנכון
+  syncHeroOpenButton(slide);
 
   const applySlideContent = () => {
     const slideSrc = slide.image || "./icon.svg";
@@ -827,15 +862,7 @@ function renderHeroSlide(index, animate = true) {
     if ($("hero-slide-counter")) $("hero-slide-counter").textContent = state.heroSlides.length > 1 ? `${state.heroSlideIndex + 1} / ${state.heroSlides.length}` : "";
     if ($("hero-slide-desc")) $("hero-slide-desc").textContent = slide.description || "";
 
-    const openBtn = $("hero-slide-open-btn");
-    if (openBtn) {
-      if (slide.liveUrl) {
-        openBtn.href = slide.liveUrl;
-        openBtn.hidden = false;
-      } else {
-        openBtn.hidden = true;
-      }
-    }
+    syncHeroOpenButton(slide);
 
     const dotsHost = $("hero-dots");
     if (dotsHost) {
@@ -855,7 +882,10 @@ function renderHeroSlide(index, animate = true) {
 
   if (animate) {
     imgEl.classList.add("is-fading");
-    setTimeout(applySlideContent, 160);
+    state.heroFadeTimer = setTimeout(() => {
+      state.heroFadeTimer = null;
+      applySlideContent();
+    }, 160);
   } else {
     applySlideContent();
   }
