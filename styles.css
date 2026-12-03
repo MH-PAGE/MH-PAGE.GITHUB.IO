@@ -135,9 +135,7 @@ body.admin-logged-in .site-header { top: 50px; }
 .brand-title { font-size: 1.24rem; font-weight: 900; letter-spacing: 0.01em; color: var(--text); white-space: nowrap; }
 .brand-title .accent-word,
 .brand-title .gold-accent {
-  background: var(--gradient-brand);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--accent);
 }
 .brand-sub { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
 
@@ -356,7 +354,7 @@ body.admin-logged-in .site-header { top: 50px; }
 .stat-item:last-child { border-left: none; }
 .stat-value {
   font-size: 1.35rem; font-weight: 900; margin-bottom: 4px;
-  background: var(--gradient-brand); -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  color: var(--accent);
 }
 .stat-label { font-size: 0.88rem; color: var(--text-muted); font-weight: 500; }
 
@@ -1023,7 +1021,7 @@ body.live-edit-mode .live-edit-pencil { display: inline-flex; }
 }
 .process-step {
   font-size: 1.85rem; font-weight: 900; line-height: 1; margin-bottom: 12px;
-  background: var(--gradient-brand); -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  color: var(--accent);
 }
 .process-card h3 { margin: 0 0 8px; font-size: 1.12rem; color: #fff; }
 .process-card p { margin: 0; color: #CBD5E1; font-size: 0.93rem; }
