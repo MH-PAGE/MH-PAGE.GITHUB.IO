@@ -83,6 +83,7 @@ function getImageFallbackQueue(origSrc, liveUrl = "") {
       const origin = new URL(live).origin;
       add(`${origin}/icon.svg`);
       add(`${origin}/icon.png`);
+      add(`${origin}/icon.jpg`);
     } catch {}
   }
 
@@ -470,6 +471,7 @@ function rebuildMergedProjects() {
 
   state.projects = [...visibleCloud, ...missingDefaults, ...autoExtras].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
+  renderStats();
   renderProjects(state.activeProjectCategory);
   refreshHeroSlideshow();
   if ($("admin-studio-modal")?.classList.contains("open")) {
@@ -581,12 +583,18 @@ function renderProfileAndHero() {
 function renderStats() {
   const el = $("stats-grid");
   if (!el) return;
-  el.innerHTML = (state.config.stats || []).map((s) => `
-    <div class="stat-item">
-      <div class="stat-value">${escapeHtml(s.value)}</div>
-      <div class="stat-label">${escapeHtml(s.label)}</div>
-    </div>
-  `).join("");
+  const totalProjects = state.projects.length;
+  el.innerHTML = (state.config.stats || []).map((s) => {
+    const val = /^\d+\s*פרויקטים$/.test(String(s.value || "").trim()) && totalProjects > 0
+      ? `${totalProjects} פרויקטים`
+      : s.value;
+    return `
+      <div class="stat-item">
+        <div class="stat-value">${escapeHtml(val)}</div>
+        <div class="stat-label">${escapeHtml(s.label)}</div>
+      </div>
+    `;
+  }).join("");
 }
 
 function renderProjects(category = "הכל") {
@@ -650,7 +658,7 @@ function renderProjects(category = "הכל") {
     const proj = state.filteredProjects[idx];
     const imgEl = thumb.querySelector("img");
     const firstImg = getProjectImages(proj)[0] || "";
-    const mode = proj?.imageMode || (/assets\/project-/i.test(firstImg) ? "squircle" : "");
+    const mode = proj?.imageMode || (/assets\/project-|\/icon\.(svg|png|jpe?g)$/i.test(firstImg) ? "squircle" : "");
     if (mode === "squircle" || mode === "square") {
       thumb.classList.add("is-app-icon");
       imgEl?.classList.add(mode === "square" ? "is-square-icon" : "is-squircle-icon");
@@ -784,7 +792,7 @@ function buildHeroSlidesPool() {
         category: p.category || "אפליקציה",
        status: p.status || "",
         liveUrl: normalizeUrl(p.liveUrl),
-        imageMode: p.imageMode || (/assets\/project-/i.test(img || "") ? "squircle" : ""),
+        imageMode: p.imageMode || (/assets\/project-|\/icon\.(svg|png|jpe?g)$/i.test(img || "") ? "squircle" : ""),
         description: p.description || ""
       });
     });
@@ -2058,7 +2066,7 @@ async function persistSingleProject(proj, fallbackOrder = 1) {
     description: (proj.description || "").trim(),
     image: imgs[0] || "./icon.svg",
     images: imgs,
-    imageMode: (imgs[0] && /assets\/project-/i.test(imgs[0])) ? (proj.imageMode || "squircle") : "",
+    imageMode: proj.imageMode || ((imgs[0] && /assets\/project-|\/icon\.(svg|png|jpe?g)$/i.test(imgs[0])) ? "squircle" : ""),
     order: Number(proj.order ?? fallbackOrder),
     hidden: false
   };
