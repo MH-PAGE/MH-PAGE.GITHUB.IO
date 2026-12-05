@@ -29,8 +29,8 @@ export const DEFAULT_SITE_CONFIG = {
     featuredCaption: "MH-PAGE — המרכז הדיגיטלי של מאיר חדד",
     slideInterval: 5
   },
-  stats: [
-    { value: "4 פרויקטים", label: "אפליקציות Web, PWA ואתרים פעילים" },
+ stats: [
+    { value: "7 פרויקטים", label: "אפליקציות Web, PWA ואתרים פעילים" },
     { value: "Cloud + AI", label: "סנכרון Firebase חכם ובינה מלאכותית" },
     { value: "Offline Ready", label: "התקנה כאפליקציה ועבודה חלקה במובייל" },
     { value: "מתעדכן תמיד", label: "כלים חדשים, שדרוגים ותגליות" }
@@ -195,6 +195,48 @@ export const DEFAULT_PROJECTS = [
     tags: ["Web + PWA", "Firebase CMS", "Live Edit", "AI"],
     image: "./assets/project-hadad360.png",
     images: ["./assets/project-hadad360.png"],
+    imageMode: "squircle"
+  },
+  {
+    id: "proj-mh-life-os",
+    order: 5,
+    title: "MH Life OS – מערכת חיים ובריאות",
+    category: "אפליקציות Web",
+    status: "PWA • בענן",
+    description: "המרכז השקט לחיים בריאים, מאורגנים וארוכים — עריך בזמן אמת עם סנכרון ענן פרטי לכל משתמש וניהול אדמין. כולל מעקב הרגלים ומים, מנחה נשימה וטיימרים, תוכניות אימון לאריכות ימים עם נגן סרטונים מובנה, מעקב קלוריות ותפריטים ב-AI (כולל ניתוח תמונות אוכל), תחזוקת בית ורכב, יומן אישי ומעקב רפואי.",
+    liveUrl: "https://mh-lifewise.github.io/",
+    repoUrl: "",
+    tags: ["PWA", "Firebase", "AI Nutrition", "Longevity"],
+    image: "https://mh-lifewise.github.io/icon.svg",
+    images: ["https://mh-lifewise.github.io/icon.svg"],
+    imageMode: "squircle"
+  },
+  {
+    id: "proj-meir-taste-lab",
+    order: 6,
+    title: "Meir Taste Lab – המטבח החכם",
+    category: "אפליקציות Web",
+    status: "PWA • בענן",
+    description: "אפליקציית מתכונים חכמה בסגנון החלקת כרטיסים ולמידת טעם אישי עם מאגר מתכונים עולמי ותרגום קולינרי אוטומטי לעברית ואנגלית. כוללת שף AI אישי, העלאת תמונה או טקסט לסידור מתכון מלא, מחשבון כמויות חכם לפי מנות ואנשים, סרטוני הדרכה מכל הרשת (כולל לכל שלב), מצב בישול, טיימר צלצול, רשימת קניות וסנכרון ענן.",
+    liveUrl: "https://meirtastelab.github.io/",
+    repoUrl: "",
+    tags: ["PWA", "Firebase", "Chef AI", "Multi-Video"],
+    image: "https://meirtastelab.github.io/icon.png",
+    images: ["https://meirtastelab.github.io/icon.png"],
+    imageMode: "squircle"
+  },
+  {
+    id: "proj-qpon-m",
+    order: 7,
+    title: "Qpon-M – הארנק החכם להטבות",
+    category: "אפליקציות Web",
+    status: "PWA • בענן",
+    description: "ארנק דיגיטלי חכם ומאובטח לניהול תווי קנייה, שוברים וקופונים עם סנכרון ענן מבודד ואישור משתמשים לאדמין. כולל סריקת תמונות כרטיסים ב-AI לחילוץ מספר כרטיס, CVV ותוקף, אימות רשתות מקבלות בחיפוש חי, בדיקת 'איפה להשתמש?', בחירה מרובה בלחיצה ארוכה, סל מחזור וגיבוי מלא JSON ו-TXT.",
+    liveUrl: "https://qpon-m.github.io/",
+    repoUrl: "",
+    tags: ["PWA", "Firebase", "Vision AI", "Live Search"],
+    image: "https://qpon-m.github.io/icon.jpg",
+    images: ["https://qpon-m.github.io/icon.jpg"],
     imageMode: "squircle"
   }
 ];
