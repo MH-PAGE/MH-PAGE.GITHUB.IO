@@ -921,13 +921,218 @@ function showLightboxSlide() {
   $("lightbox-desc").textContent = item.description || "";
 }
 
+// =========================================================================
+// Smart Back Navigation (Mobile & Desktop — Back to Top + Double-Back Exit)
+// =========================================================================
+let navSectionStack = ["top"];
+let backExitArmedUntil = 0;
+let backRearmTimer = null;
+let backNavSeq = 1;
+let hasUserActivatedGuard = false;
+let suppressNextPopstate = 0;
+
+function ensureBackGuardOnUserGesture() {
+  if (Date.now() < backExitArmedUntil) {
+    backExitArmedUntil = 0;
+    clearTimeout(backRearmTimer);
+  }
+  if (hasUserActivatedGuard) return;
+  hasUserActivatedGuard = true;
+  try {
+    history.pushState({ mhPageGuard: true, seq: ++backNavSeq }, "", location.href);
+    const curSec = navSectionStack[navSectionStack.length - 1];
+    if (curSec && curSec !== "top") {
+      history.pushState({ mhPageSection: curSec, seq: ++backNavSeq }, "", location.href);
+    }
+    if ($("lightbox")?.classList.contains("open")) {
+      history.pushState({ mhPageOverlay: "lightbox", seq: ++backNavSeq }, "", location.href);
+    }
+    if ($("live-edit-drawer") && !$("live-edit-drawer").hidden) {
+      history.pushState({ mhPageOverlay: "live-edit-drawer", seq: ++backNavSeq }, "", location.href);
+    }
+    document.querySelectorAll(".modal-backdrop.open").forEach((m) => {
+      if (m.id) history.pushState({ mhPageOverlay: m.id, seq: ++backNavSeq }, "", location.href);
+    });
+  } catch (_) {}
+}
+
+function pushNavHistoryEntry(kind, value) {
+  if (!hasUserActivatedGuard) ensureBackGuardOnUserGesture();
+  try {
+    if (kind === "section" && history.state?.mhPageOverlay) {
+      history.replaceState({ mhPageSection: value, seq: ++backNavSeq }, "", location.href);
+      return;
+    }
+    const payload = kind === "overlay"
+      ? { mhPageOverlay: value, seq: ++backNavSeq }
+      : { mhPageSection: value, seq: ++backNavSeq };
+    history.pushState(payload, "", location.href);
+  } catch (_) {}
+}
+
+function popOverlayHistoryIfTop(overlayId) {
+  if (history.state?.mhPageOverlay === overlayId) {
+    suppressNextPopstate++;
+    try { history.back(); } catch (_) { suppressNextPopstate = Math.max(0, suppressNextPopstate - 1); }
+  }
+}
+
+function keepBackGuardAliveIfRoot() {
+  if (history.state?.mhPageRoot) {
+    hasUserActivatedGuard = false;
+    try {
+      history.pushState({ mhPageGuard: true, seq: ++backNavSeq }, "", location.href);
+      hasUserActivatedGuard = true;
+    } catch (_) {}
+  }
+}
+
+function navigateToSection(sectionId, { fromBack = false, skipHistory = false } = {}) {
+  const cleanId = String(sectionId || "top").replace(/^#/, "") || "top";
+  if (!fromBack) {
+    if (cleanId === "top") {
+      navSectionStack = ["top"];
+    } else if (navSectionStack[navSectionStack.length - 1] !== cleanId) {
+      navSectionStack.push(cleanId);
+      if (navSectionStack.length > 25) navSectionStack.shift();
+    }
+    if (!skipHistory) {
+      if (cleanId === "top") {
+        if (!hasUserActivatedGuard) ensureBackGuardOnUserGesture();
+      } else {
+        pushNavHistoryEntry("section", cleanId);
+      }
+    }
+  }
+
+  if (cleanId === "top") {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } else {
+    const target = $(cleanId);
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function initAppBackNavigation() {
+  try { history.replaceState({ mhPageRoot: true }, "", location.href); } catch (_) {}
+
+  window.addEventListener("pointerdown", ensureBackGuardOnUserGesture, { passive: true });
+  window.addEventListener("touchend", ensureBackGuardOnUserGesture, { passive: true });
+  window.addEventListener("click", ensureBackGuardOnUserGesture, { passive: true });
+  window.addEventListener("keydown", ensureBackGuardOnUserGesture, { passive: true });
+
+  // יירוט קישורים פנימיים (#projects, #contact וכו') לניהול נקי של היסטוריית ה"חזור"
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest('a[href^="#"]');
+    if (!link) return;
+    const hash = link.getAttribute("href") || "";
+    if (!hash || hash === "#" || hash === "#admin" || hash === "#main-content") return;
+    const targetId = hash.slice(1);
+    if (targetId !== "top" && !$(targetId)) return;
+    e.preventDefault();
+    navigateToSection(targetId);
+  });
+
+  window.addEventListener("popstate", () => {
+    if (suppressNextPopstate > 0) {
+      suppressNextPopstate--;
+      return;
+    }
+
+    // לחיצה שנייה צמודה על "חזור" מראש הדף ← יציאה מהאתר/אפליקציה
+    if (Date.now() < backExitArmedUntil) {
+      clearTimeout(backRearmTimer);
+      backExitArmedUntil = 0;
+      if (history.state && !history.state.mhPageRoot) {
+        try { history.back(); } catch (_) {}
+      }
+      return;
+    }
+
+    clearTimeout(backRearmTimer);
+    backExitArmedUntil = 0;
+
+    // 1) סגירת חלוניות, Lightbox, עריכה חיה ותפריט מובייל לפי סדר עדיפות
+    const legalEl = $("legal-notice-modal");
+    if (legalEl?.classList.contains("open")) {
+      if (localStorage.getItem(LEGAL_ACK_KEY) === "1") {
+        closeModal("legal-notice-modal", { fromBack: true });
+      }
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    if ($("lightbox")?.classList.contains("open")) {
+      closeLightbox({ fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    if ($("live-edit-drawer") && !$("live-edit-drawer").hidden) {
+      closeLiveEditDrawer(true, { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    const openModals = Array.from(document.querySelectorAll(".modal-backdrop.open"));
+    if (openModals.length > 0) {
+      const topModal = openModals[openModals.length - 1];
+      closeModal(topModal.id, { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    const navEl = $("main-nav");
+    if (navEl?.classList.contains("open")) {
+      navEl.classList.remove("open");
+      $("menu-toggle")?.setAttribute("aria-expanded", "false");
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    // 2) חזרה אחורה באזורים שביקרת בהם עד לראש הדף (#top)
+    if (navSectionStack.length > 1) {
+      navSectionStack.pop();
+      const prevSec = navSectionStack[navSectionStack.length - 1] || "top";
+      navigateToSection(prevSec, { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    // 3) אם גללת למטה בדף — לחיצה ראשונה מחזירה למעלה לראש הדף
+    if (window.scrollY > 220) {
+      navSectionStack = ["top"];
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    // 4) כבר בראש הדף ← דורש לחיצה שנייה צמודה (2.2 שניות) כדי לצאת
+    hasUserActivatedGuard = false;
+    backExitArmedUntil = Date.now() + 2200;
+    showToast("לחץ שוב על 'חזור' כדי לצאת מהאתר");
+    backRearmTimer = setTimeout(() => {
+      backExitArmedUntil = 0;
+      if (history.state?.mhPageRoot) {
+        try {
+          history.pushState({ mhPageGuard: true, seq: ++backNavSeq }, "", location.href);
+          hasUserActivatedGuard = true;
+        } catch (_) {}
+      }
+    }, 2300);
+  });
+}
+
 function openLightboxWithList(items, startIdx = 0) {
   if (!items || !items.length) return;
+  const lb = $("lightbox");
+  const wasOpen = lb?.classList.contains("open");
   state.lightboxItems = items;
   state.lightboxIndex = startIdx;
   showLightboxSlide();
-  $("lightbox").classList.add("open");
+  lb?.classList.add("open");
   document.body.style.overflow = "hidden";
+  if (!wasOpen) pushNavHistoryEntry("overlay", "lightbox");
 }
 
 function openLightboxForProject(projIdx) {
@@ -935,26 +1140,39 @@ function openLightboxForProject(projIdx) {
   let targetStart = 0;
   state.filteredProjects.forEach((p, idx) => {
     if (idx === projIdx) targetStart = flat.length;
-   getProjectImages(p).forEach((img) => {
+    getProjectImages(p).forEach((img) => {
       flat.push({ image: img, liveUrl: p.liveUrl || "", title: p.title, description: p.description });
     });
   });
   openLightboxWithList(flat, targetStart);
 }
 
-function closeLightbox() {
-  $("lightbox")?.classList.remove("open");
+function closeLightbox(opts) {
+  const safeOpts = (opts && typeof opts === "object" && !(opts instanceof Event)) ? opts : {};
+  const lb = $("lightbox");
+  const wasOpen = lb?.classList.contains("open");
+  lb?.classList.remove("open");
   document.body.style.overflow = "";
+  if (wasOpen && !safeOpts.fromBack && !safeOpts.skipHistoryBack) popOverlayHistoryIfTop("lightbox");
 }
 
-function openModal(id) {
-  $(id)?.classList.add("open");
+function openModal(id, opts = {}) {
+  const el = $(id);
+  if (!el) return;
+  const wasOpen = el.classList.contains("open");
+  el.classList.add("open");
   document.body.style.overflow = "hidden";
+  if (!wasOpen && !opts.skipHistory) pushNavHistoryEntry("overlay", id);
 }
 
-function closeModal(id) {
-  $(id)?.classList.remove("open");
+function closeModal(id, opts) {
+  const safeOpts = (opts && typeof opts === "object" && !(opts instanceof Event)) ? opts : {};
+  const el = $(id);
+  if (!el) return;
+  const wasOpen = el.classList.contains("open");
+  el.classList.remove("open");
   document.body.style.overflow = "";
+  if (wasOpen && !safeOpts.fromBack && !safeOpts.skipHistoryBack) popOverlayHistoryIfTop(id);
 }
 
 // =========================================================================
@@ -1270,8 +1488,8 @@ function initFirebase() {
 
       if (state.isAdmin) {
         localStorage.setItem(ADMIN_KNOWN_KEY, "1");
-        closeModal("admin-login-modal");
-        closeModal("legal-notice-modal");
+        closeModal("admin-login-modal", { skipHistoryBack: true });
+        closeModal("legal-notice-modal", { skipHistoryBack: true });
         subscribeToMessages();
         subscribeToAdminSecrets();
       } else {
@@ -1357,8 +1575,8 @@ function setLiveEditMode(enabled) {
   if (state.liveEditMode) {
     mountLiveEditPencils();
     showToast("✏️ מצב עריכה חי הופעל — לחץ על כל עיפרון לעריכה בזמן אמת", "success");
-  } else {
-    closeLiveEditDrawer(true);
+ } else {
+    closeLiveEditDrawer(true, { skipHistoryBack: true });
     document.querySelectorAll(".live-edit-pencil").forEach((el) => el.remove());
     document.querySelectorAll("[data-live-editable]").forEach((el) => {
       el.removeAttribute("data-live-editable");
@@ -1604,7 +1822,7 @@ function openProjectLiveEdit(el, proj) {
 }
 
 function openLiveEditDrawer(spec) {
-  if (state.liveEditSession) closeLiveEditDrawer(true);
+  if (state.liveEditSession) closeLiveEditDrawer(true, { skipHistoryBack: true });
   document.querySelectorAll(".live-editing-active").forEach((x) => x.classList.remove("live-editing-active"));
   spec.el?.classList.add("live-editing-active");
   spec.el?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1703,10 +1921,15 @@ function openLiveEditDrawer(spec) {
     }
   };
 
-  $("live-edit-drawer").hidden = false;
+  const drawer = $("live-edit-drawer");
+  const wasHidden = drawer.hidden;
+  drawer.hidden = false;
+  if (wasHidden) pushNavHistoryEntry("overlay", "live-edit-drawer");
 }
 
-function closeLiveEditDrawer(revert = false) {
+function closeLiveEditDrawer(revert = false, opts = {}) {
+  const drawer = $("live-edit-drawer");
+  const wasOpen = drawer && !drawer.hidden;
   if (revert && state.liveEditSession) {
     state.config = state.liveEditSession.snapshotConfig;
     state.projects = state.liveEditSession.snapshotProjects;
@@ -1714,7 +1937,8 @@ function closeLiveEditDrawer(revert = false) {
   }
   state.liveEditSession = null;
   document.querySelectorAll(".live-editing-active").forEach((x) => x.classList.remove("live-editing-active"));
-  if ($("live-edit-drawer")) $("live-edit-drawer").hidden = true;
+  if (drawer) drawer.hidden = true;
+  if (wasOpen && !opts.fromBack && !opts.skipHistoryBack) popOverlayHistoryIfTop("live-edit-drawer");
 }
 
 // =========================================================================
@@ -2391,7 +2615,7 @@ function maybeShowFirstVisitLegalNotice() {
   if (localStorage.getItem(LEGAL_ACK_KEY) === "1") return;
   if (window.location.hash === "#admin") return;
   legalModalChecked = true;
-  openModal("legal-notice-modal");
+  openModal("legal-notice-modal", { skipHistory: true });
 }
 
 function setupEventListeners() {
@@ -2400,12 +2624,12 @@ function setupEventListeners() {
   if ($("legal-accept-btn")) {
     $("legal-accept-btn").onclick = () => {
       localStorage.setItem(LEGAL_ACK_KEY, "1");
-      closeModal("legal-notice-modal");
+      closeModal("legal-notice-modal", { skipHistoryBack: true });
     };
   }
   if ($("legal-admin-shortcut-btn")) {
     $("legal-admin-shortcut-btn").onclick = () => {
-      closeModal("legal-notice-modal");
+      closeModal("legal-notice-modal", { skipHistoryBack: true });
       openModal("admin-login-modal");
     };
   }
@@ -2475,7 +2699,7 @@ function setupEventListeners() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeLightbox();
-      ["admin-login-modal", "admin-studio-modal", "pwa-install-modal", "share-modal"].forEach(closeModal);
+      ["admin-login-modal", "admin-studio-modal", "pwa-install-modal", "share-modal"].forEach((id) => closeModal(id));
       if (!$("live-edit-drawer")?.hidden) closeLiveEditDrawer(true);
     }
     if ($("lightbox")?.classList.contains("open")) {
@@ -2779,6 +3003,7 @@ function setupEventListeners() {
 async function boot() {
   initTheme();
   initPwaAndServiceWorker();
+  initAppBackNavigation();
   setupEventListeners();
 
   const [cachedCfg, cachedCloud, cachedAuto] = await Promise.all([
