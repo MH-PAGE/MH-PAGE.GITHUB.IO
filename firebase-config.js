@@ -3,7 +3,7 @@
 // הדבק כאן את הפרטים מהפרויקט החדש שתיצור ב-Firebase Console
 // =========================================================================
 
-export const firebaseConfig = {
+export const DEFAULT_FIREBASE_CONFIG = {
   apiKey: "AIzaSyCXNVaSa6mBNfeTmn6JAmzsFcmQFbBw-t4",
   authDomain: "mh-page.firebaseapp.com",
   projectId: "mh-page",
@@ -13,6 +13,19 @@ export const firebaseConfig = {
   measurementId: "G-D4J4K8FYWD"
 };
 
+export function getActiveFirebaseConfig() {
+  try {
+    const raw = localStorage.getItem("mh_page_firebase_cfg_v1");
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved && saved.apiKey && saved.projectId) return saved;
+    }
+  } catch (_) {}
+  return DEFAULT_FIREBASE_CONFIG;
+}
+
+export const firebaseConfig = getActiveFirebaseConfig();
+
 // חייב להיות תואם לחוקי firestore.rules
 export const ADMIN_EMAILS = [
   "meirhadad74@gmail.com",
@@ -20,10 +33,12 @@ export const ADMIN_EMAILS = [
 ];
 
 export function isFirebaseConfigured() {
+  const cfg = getActiveFirebaseConfig();
   return Boolean(
-    firebaseConfig.apiKey &&
-    !firebaseConfig.apiKey.startsWith("PASTE_") &&
-    firebaseConfig.projectId &&
-    !firebaseConfig.projectId.startsWith("PASTE_")
+    cfg &&
+    cfg.apiKey &&
+    !cfg.apiKey.startsWith("PASTE_") &&
+    cfg.projectId &&
+    !cfg.projectId.startsWith("PASTE_")
   );
 }
