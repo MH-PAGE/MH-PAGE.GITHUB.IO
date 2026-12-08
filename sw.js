@@ -1,5 +1,5 @@
-// גרסה 1.5 (Instant Auto-Update + Self-Healing + Auth-Safe for MH-PAGE)
-const CACHE_NAME = 'MH-PAGE-v1.5';
+// גרסה 2.0 (Full CMS + Instant Auto-Update + Self-Healing + Auth-Safe for MH-PAGE)
+const CACHE_NAME = 'MH-PAGE-v2.0';
 
 const CORE_ASSETS = [
   './',
