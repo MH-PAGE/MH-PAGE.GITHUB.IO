@@ -68,6 +68,13 @@
     </div>
   </div>
 
+  <!-- Site-Wide Announcement Bar (נשלט ממערכת הניהול) -->
+  <div id="site-announcement-bar" class="site-announcement-bar" hidden>
+    <div class="container site-announcement-inner">
+      <span id="site-announcement-text"></span>
+    </div>
+  </div>
+
   <!-- Header -->
   <header class="site-header" id="site-header">
     <div class="container header-inner">
@@ -104,6 +111,8 @@
   </header>
 
   <main id="main-content">
+    <div id="cms-custom-html-top" hidden></div>
+
     <!-- Hero -->
     <section class="hero" id="top">
       <div class="container hero-grid">
@@ -317,6 +326,8 @@
         </div>
       </div>
     </section>
+
+    <div id="cms-custom-html-bottom" hidden></div>
   </main>
 
   <!-- Footer -->
@@ -410,7 +421,10 @@
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-interests">🎯 תחומי עניין, נתונים והיילייטס</button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-curated">💡 דברים מעניינים ושאלות</button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-ai">✨ עוזר AI</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-design">🎨 עיצוב, תפריט, זכויות והודעה</button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-messages">📩 הודעות <span id="tab-messages-count" class="badge-pill" hidden>0</span></button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-firebase">🔥 Firebase וקוד חי</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-json">🧬 JSON מלא</button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-backup">💾 גיבוי</button>
         </div>
 
@@ -639,6 +653,21 @@
           <div id="admin-messages-list"></div>
         </div>
 
+        <!-- Design, Nav, Visibility, Legal & Announcement Panel -->
+        <div class="admin-panel" id="panel-design">
+          <div id="admin-design-editor"></div>
+        </div>
+
+        <!-- Firebase & Live Code Panel -->
+        <div class="admin-panel" id="panel-firebase">
+          <div id="admin-firebase-editor"></div>
+        </div>
+
+        <!-- Full JSON Panel -->
+        <div class="admin-panel" id="panel-json">
+          <div id="admin-json-editor"></div>
+        </div>
+
         <!-- Backup Panel -->
         <div class="admin-panel" id="panel-backup">
           <div class="editor-card">
@@ -656,9 +685,9 @@
         </div>
       </div>
       <div class="modal-footer">
-        <span style="font-size:0.85rem;color:var(--text-muted);">כל השינויים נשמרים ב-Cloud Firestore ומתעדכנים בזמן אמת.</span>
-        <div style="display:flex;gap:10px;">
-          <button type="button" class="btn btn-outline btn-sm" data-close-modal="admin-studio-modal">סגור</button>
+        <span id="studio-save-status" style="font-size:0.84rem;font-weight:700;color:var(--text-muted);">☁️ מוכן לעריכה</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="discard-studio-btn" class="btn btn-danger-soft btn-sm">↩️ צא ללא שמירה</button>
           <button type="button" id="save-all-config-btn" class="btn btn-primary btn-sm">💾 שמור ופרסם שינויים לענן</button>
         </div>
       </div>
@@ -742,6 +771,37 @@
       </div>
     </div>
   </div>
+
+  <!-- Floating Live Edit Mode Dock -->
+  <div id="floating-edit-dock" class="floating-edit-dock" hidden>
+    <div class="floating-edit-info">
+      <span class="floating-edit-pill">🪄 מצב עריכה חי</span>
+      <span id="edit-dock-status" class="edit-dock-status">לחיצה על טקסט או לחיצה ארוכה / קליק ימני על כל אלמנט</span>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
+      <button type="button" id="dock-click-text-btn" class="btn btn-outline btn-xs is-active">🎯 עריכה בלחיצה</button>
+      <button type="button" id="dock-studio-btn" class="btn btn-outline btn-xs">⚙️ ניהול מלא</button>
+      <button type="button" id="dock-discard-btn" class="btn btn-danger-soft btn-xs">↩️ צא ללא שמירה</button>
+      <button type="button" id="dock-save-exit-btn" class="btn btn-primary btn-xs">✅ שמור וצא</button>
+    </div>
+  </div>
+
+  <!-- Universal Long-Press / Right-Click Object Inspector -->
+  <div id="cms-hold-ring" class="cms-hold-ring" hidden aria-hidden="true"></div>
+  <div id="cms-ctx-backdrop" class="cms-ctx-backdrop" hidden>
+    <div id="cms-ctx-menu" class="cms-ctx-menu" role="menu" aria-label="תפריט עריכת אובייקט">
+      <div class="cms-ctx-head">
+        <div style="min-width:0;">
+          <div id="cms-ctx-title" class="cms-ctx-title">עריכת אובייקט</div>
+          <div id="cms-ctx-sub" class="cms-ctx-sub"></div>
+        </div>
+        <button type="button" id="cms-ctx-close-btn" class="modal-close-btn" style="width:30px;height:30px;font-size:0.9rem;" aria-label="סגור">✕</button>
+      </div>
+      <div id="cms-ctx-actions" class="cms-ctx-actions"></div>
+    </div>
+  </div>
+
+  <input type="file" id="cms-brand-icon-input" accept="image/*" hidden>
 
   <div id="toast-container" aria-live="polite"></div>
 
