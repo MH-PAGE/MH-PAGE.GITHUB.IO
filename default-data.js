@@ -137,7 +137,70 @@ export const DEFAULT_SITE_CONFIG = {
       question: "איך אפשר להציע רעיון או לשלוח פידבק?",
       answer: "אפשר להשאיר הודעה קצרה בטופס שבתחתית הדף או לשלוח מייל ישיר — כל הודעה מגיעה אליי בזמן אמת."
     }
-  ]
+  ],
+  cms: {
+    brandIcon: "./icon.svg",
+    allProjectCategoryLabel: "הכל",
+    allCuratedCategoryLabel: "הכל",
+    defaultAutoCategory: "אפליקציות Web",
+    projectCategoryOrder: [],
+    curatedCategoryOrder: [],
+    openAppBtnText: "🚀 פתח אפליקציה",
+    openCuratedBtnText: "🔗 פתח",
+    announcement: {
+      enabled: false,
+      text: "",
+      tone: "accent"
+    },
+    navLinks: {
+      projects: { label: "אפליקציות ופרויקטים", visible: true },
+      interests: { label: "תחומי עניין", visible: true },
+      curated: { label: "דברים מעניינים", visible: true },
+      highlights: { label: "אודות וסטאק", visible: true },
+      faq: { label: "שאלות", visible: true },
+      contact: { label: "יצירת קשר", visible: true }
+    },
+    visibility: {
+      showHeroShowcase: true,
+      showStats: true,
+      showProjects: true,
+      showProjectFilters: true,
+      showInterests: true,
+      showCurated: true,
+      showCuratedFilters: true,
+      showHighlights: true,
+      showFaq: true,
+      showContact: true,
+      showShareBtns: true,
+      showInstallPwa: true,
+      showScrollDock: true,
+      showMobileBar: true
+    },
+    theme: {
+      accent: "#38BDF8",
+      accent2: "#818CF8",
+      bgDark: "#090D16",
+      bgLight: "#F8FAFC",
+      radius: 16,
+      fontScale: 100,
+      customCss: ""
+    },
+    legal: {
+      modalTitle: "⚖️ זכויות יוצרים ותנאי שימוש – MH-PAGE",
+      copyrightTitle: "© כל הזכויות שמורות למאיר חדד (Meir Hadad)",
+      copyrightBody: "כל התכנים, האפליקציות, האתרים, העיצובים, הקוד, הכלים והמידע המוצגים באתר MH-PAGE שייכים לבעל האתר ומוגנים בזכויות יוצרים. אין להעתיק, לשכפל, להפיץ או לעשות בהם שימוש ללא אישור מראש.",
+      disclaimerBody: "כל שימוש באתר, באפליקציות, בכלים, בסקריפטים או בקישורים המופיעים בו נעשה על אחריות המשתמש בלבד. בעל האתר אינו נושא בכל אחריות לכל נזק, תקלה, אובדן מידע או תוצאה אחרת שתיגרם מהשימוש בהם.",
+      acceptBtnText: "✅ הבנתי ומאשר/ת כניסה",
+      showPopupToGuests: true
+    },
+    textOverrides: {},
+    customCode: {
+      enabled: true,
+      htmlTop: "",
+      htmlBottom: "",
+      js: ""
+    }
+  }
 };
 
 export const DEFAULT_PROJECTS = [
