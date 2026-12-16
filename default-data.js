@@ -17,6 +17,7 @@ export const DEFAULT_SITE_CONFIG = {
     footerText: "כל הזכויות שמורות למאיר חדד",
     shareTitle: "MH-PAGE | MEIR HADAD",
     shareText: "המרכז הדיגיטלי של מאיר חדד — אפליקציות ווב, כלים שבניתי ודברים מעניינים ששווה להכיר.",
+    metaDescription: "MH-PAGE – האתר האישי של מאיר חדד (Meir Hadad): אפליקציות Web ו-PWA, כלי אוטומציה, פרויקטים אישיים, תחומי עניין ודברים מעניינים מהרשת.",
     formspreeEndpoint: ""
   },
   hero: {
@@ -25,12 +26,14 @@ export const DEFAULT_SITE_CONFIG = {
     description: "המקום שבו אני מרכז את כל פרויקטי ה-Web וה-PWA שפיתחתי, כלי אוטומציה אישיים, תחומי עניין וקישורים נבחרים שאני חוזר אליהם.",
     primaryCta: "לאפליקציות והאתרים שלי",
     secondaryCta: "דברים מעניינים",
+    primaryCtaUrl: "#projects",
+    secondaryCtaUrl: "#curated",
     featuredImage: "./icon.svg",
     featuredCaption: "MH-PAGE — המרכז הדיגיטלי של מאיר חדד",
     slideInterval: 5
   },
  stats: [
-    { value: "7 פרויקטים", label: "אפליקציות Web, PWA ואתרים פעילים" },
+    { value: "8 פרויקטים", label: "אפליקציות Web, PWA ואתרים פעילים" },
     { value: "Cloud + AI", label: "סנכרון Firebase חכם ובינה מלאכותית" },
     { value: "Offline Ready", label: "התקנה כאפליקציה ועבודה חלקה במובייל" },
     { value: "מתעדכן תמיד", label: "כלים חדשים, שדרוגים ותגליות" }
@@ -147,6 +150,13 @@ export const DEFAULT_SITE_CONFIG = {
     curatedCategoryOrder: [],
     openAppBtnText: "🚀 פתח אפליקציה",
     openCuratedBtnText: "🔗 פתח",
+    sectionOrder: [],
+    contactTopics: [
+      "פידבק על אפליקציה / אתר",
+      "רעיון או הצעה לשיתוף פעולה",
+      "המלצה על קישור / כלי מעניין",
+      "סתם להגיד שלום"
+    ],
     announcement: {
       enabled: false,
       text: "",
@@ -300,6 +310,20 @@ export const DEFAULT_PROJECTS = [
     tags: ["PWA", "Firebase", "Vision AI", "Live Search"],
     image: "https://qpon-m.github.io/icon.jpg",
     images: ["https://qpon-m.github.io/icon.jpg"],
+    imageMode: "squircle"
+  },
+  {
+    id: "proj-meir-substudio",
+    order: 8,
+    title: "Meir SubStudio – סטודיו כתוביות AI",
+    category: "אפליקציות Web",
+    status: "PWA • אופליין",
+    description: "סטודיו כתוביות מקצועי שעובד ישירות בדפדפן בלי העלאה לשרת: גרירת סרטון (גם 4GB+) וכתוביות SRT / ASS / VTT, סנכרון לפי טווח או שתי נקודות וקביעת התחלה וסוף לפי הנגן, חיפוש והחלפה עם תצוגה מקדימה, העתקת עיצוב לכמה שורות, קריוקי ואפקטים, דוח איכות עם תיקון בלחיצה, גרסאות בשם לשחזור וייצוא ASS ו-MKV. אפשר להפעיל גיבוי ב-Google Drive אחרי חיבור חשבון בהגדרה חד-פעמית — נשמרות כתוביות הפרויקט הפעיל, נקודת העצירה והעדפות נתמכות.",
+    liveUrl: "https://meirsubstudio.github.io/",
+    repoUrl: "",
+    tags: ["PWA", "Offline-First", "SRT / ASS / VTT", "Drive Backup"],
+    image: "https://meirsubstudio.github.io/icon.svg",
+    images: ["https://meirsubstudio.github.io/icon.svg"],
     imageMode: "squircle"
   }
 ];

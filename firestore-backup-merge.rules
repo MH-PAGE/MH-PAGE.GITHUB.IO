@@ -1,0 +1,86 @@
+// MH-PAGE 2.3.0: ADD this fragment inside the existing
+// match /databases/{database}/documents { ... } block.
+// Do not replace existing CMS, messages, or secrets rules. Remove or narrow any
+// overlapping allow that would independently grant access to these three paths.
+function mhpGoogle() {
+  return request.auth != null
+    && !('tenant' in request.auth.token.firebase)
+    && request.auth.token.firebase.sign_in_provider == 'google.com'
+    && request.auth.token.email_verified == true;
+}
+function mhpCloudManager() {
+  // Keep this in sync with the verified site managers in firebase-config.js.
+  // This function grants backup-policy administration, never backup access.
+  return mhpGoogle() && request.auth.token.email in ['meirhadad74@gmail.com', 'meirhadad75@gmail.com'];
+}
+function mhpExact(data, keys) {
+  return data.keys().hasAll(keys) && data.keys().hasOnly(keys);
+}
+function mhpAccessAllowed(uid) {
+  let access = /databases/$(database)/documents/mhPageCloudAccessV1/$(uid);
+  let policy = /databases/$(database)/documents/mhPageCloudV1/policy;
+  return exists(access) ? get(access).data.status == 'approved'
+    : !exists(policy) || get(policy).data.requireApproval == false;
+}
+function mhpBackupOwner(uid) {
+  return mhpGoogle() && request.auth.uid == uid && mhpAccessAllowed(uid);
+}
+function mhpHeadOk(head) {
+  return mhpExact(head, ['version', 'site', 'count', 'digest', 'savedAt'])
+    && head.version is int && head.version == 1 && head.site is bool
+    && (!head.site || mhpCloudManager())
+    && head.count is int && head.count >= 1 && head.count <= 7
+    && head.digest is string && head.digest.matches('^[a-f0-9]{64}$')
+    && head.savedAt == request.time;
+}
+function mhpChunkOk(body, head, index) {
+  return index < head.count && mhpExact(body, ['bytes', 'digest'])
+    && body.digest == head.digest && body.bytes is bytes
+    && body.bytes.size() > 0 && body.bytes.size() <= 640000
+    && (index == head.count - 1 || body.bytes.size() == 640000)
+    && (index != 6 || body.bytes.size() <= 92160);
+}
+function mhpSlotReady(uid, head, index, slot) {
+  return index >= head.count || mhpChunkOk(
+    getAfter(/databases/$(database)/documents/mhPageBackupV1/$(uid)/chunks/$(slot)).data,
+    head, index);
+}
+function mhpAllReady(uid, head) {
+  return mhpSlotReady(uid, head, 0, '0') && mhpSlotReady(uid, head, 1, '1')
+    && mhpSlotReady(uid, head, 2, '2') && mhpSlotReady(uid, head, 3, '3')
+    && mhpSlotReady(uid, head, 4, '4') && mhpSlotReady(uid, head, 5, '5')
+    && mhpSlotReady(uid, head, 6, '6');
+}
+function mhpChunkWrite(uid, slot, data) {
+  let head = getAfter(/databases/$(database)/documents/mhPageBackupV1/$(uid)).data;
+  return mhpHeadOk(head) && mhpChunkOk(data, head, int(slot));
+}
+function mhpChunkTrim(uid, slot) {
+  let head = getAfter(/databases/$(database)/documents/mhPageBackupV1/$(uid)).data;
+  return mhpHeadOk(head) && int(slot) >= head.count;
+}
+match /mhPageCloudV1/policy {
+  allow get: if mhpGoogle();
+  allow create, update: if mhpCloudManager()
+    && mhpExact(request.resource.data, ['requireApproval', 'updatedAt'])
+    && request.resource.data.requireApproval is bool
+    && request.resource.data.updatedAt == request.time;
+}
+match /mhPageCloudAccessV1/{uid} {
+  allow get: if mhpGoogle() && (request.auth.uid == uid || mhpCloudManager());
+  allow create, update: if mhpCloudManager() && uid.matches('^[A-Za-z0-9_-]{1,128}$')
+    && mhpExact(request.resource.data, ['status', 'updatedAt'])
+    && request.resource.data.status in ['approved', 'suspended']
+    && request.resource.data.updatedAt == request.time;
+}
+match /mhPageBackupV1/{uid} {
+  allow get: if mhpBackupOwner(uid);
+  allow create, update: if mhpBackupOwner(uid) && mhpHeadOk(request.resource.data)
+    && mhpAllReady(uid, request.resource.data);
+  match /chunks/{slot} {
+    allow get: if mhpBackupOwner(uid) && slot.matches('^[0-6]$');
+    allow create, update: if mhpBackupOwner(uid) && slot.matches('^[0-6]$')
+      && mhpChunkWrite(uid, slot, request.resource.data);
+    allow delete: if mhpBackupOwner(uid) && slot.matches('^[0-6]$') && mhpChunkTrim(uid, slot);
+  }
+}

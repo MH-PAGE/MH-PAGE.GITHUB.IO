@@ -42,3 +42,6 @@ export function isFirebaseConfigured() {
     !cfg.projectId.startsWith("PASTE_")
   );
 }
+
+// Owner-controlled compatibility switch; leave off unless cloud publishers and rules are audited.
+export const ALLOW_LEGACY_CMS_CODE = false;

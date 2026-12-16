@@ -1,16 +1,26 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import {
-  getAuth, signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider, signOut, onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-import {
-  initializeFirestore, getFirestore, memoryLocalCache,
-  doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot, query, orderBy, writeBatch
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-
-import { firebaseConfig, ADMIN_EMAILS, isFirebaseConfigured, getActiveFirebaseConfig } from "./firebase-config.js";
+import { firebaseConfig, ADMIN_EMAILS, isFirebaseConfigured, getActiveFirebaseConfig, ALLOW_LEGACY_CMS_CODE, DEFAULT_FIREBASE_CONFIG } from "./firebase-config.js";
 import { DEFAULT_SITE_CONFIG, DEFAULT_PROJECTS } from "./default-data.js";
+import { initCloudBackup } from "./cloud-backup.js";
 
 const $ = (id) => document.getElementById(id);
+
+// Cloud is optional for public browsing, including when the SDK CDN fails.
+let initializeApp, getAuth, signInWithPopup, signInWithRedirect, getRedirectResult,
+  GoogleAuthProvider, signOut, onAuthStateChanged, initializeFirestore, getFirestore,
+  memoryLocalCache, doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot,
+  query, orderBy, writeBatch, runTransaction, getDocFromServer, getDocsFromServer, serverTimestamp, Bytes;
+let backupUi;
+let firebaseStart;
+
+const storage = {
+  getItem(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  setItem(key, value) { try { localStorage.setItem(key, value); } catch {} },
+  removeItem(key) { try { localStorage.removeItem(key); } catch {} }
+};
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const scrollBehavior = () => reducedMotion.matches ? 'instant' : 'smooth';
+const PACKAGED_ART = /^\.\/assets\/(project-(?:mhlmp\.png|directors-cut\.png|tripmh\.jpg|hadad360\.png))$/;
+const bundledImage = (src) => src.replace(PACKAGED_ART, './$1');
 
 const CACHE_DB_NAME = "mh_page_fast_cache_v1";
 const CACHE_STORE = "site_snapshot";
@@ -92,7 +102,7 @@ function getImageFallbackQueue(origSrc, liveUrl = "") {
 
 function getResolvedImgSrc(src) {
   const s = String(src || "./icon.svg").trim() || "./icon.svg";
-  return resolvedImageCache.get(s) || s;
+  return resolvedImageCache.get(s) || bundledImage(s);
 }
 
 window.mhHandleImgLoad = (img) => {
@@ -128,7 +138,8 @@ window.mhHandleImgErr = (img) => {
   }
 
   img.onerror = null;
-  img.src = "./icon.svg";
+  img.removeAttribute("onerror");
+  if (img.getAttribute("src") !== "./icon.svg") img.src = "./icon.svg";
   img.classList.add("is-placeholder-logo");
 };
 
@@ -214,6 +225,7 @@ const state = {
   lastCustomJs: ""
 };
 
+const TRUST_CMS_CODE = ALLOW_LEGACY_CMS_CODE === true;
 const IS_SAFE_MODE = new URLSearchParams(window.location.search).get("safemode") === "1";
 
 function mergeCmsConfig(parsedCms = {}) {
@@ -233,6 +245,9 @@ function mergeCmsConfig(parsedCms = {}) {
     curatedCategoryOrder: Array.isArray(src.curatedCategoryOrder) ? src.curatedCategoryOrder : (baseCms.curatedCategoryOrder || []),
     openAppBtnText: String(src.openAppBtnText || baseCms.openAppBtnText || "🚀 פתח אפליקציה"),
     openCuratedBtnText: String(src.openCuratedBtnText || baseCms.openCuratedBtnText || "🔗 פתח"),
+    navOrder: Array.isArray(src.navOrder) ? src.navOrder.filter(k => Object.hasOwn(mergedNav, k)) : [],
+    sectionOrder: Array.isArray(src.sectionOrder) ? src.sectionOrder.map(t => String(t)) : (baseCms.sectionOrder || []),
+    contactTopics: (Array.isArray(src.contactTopics) && src.contactTopics.length ? src.contactTopics : (baseCms.contactTopics || [])).map(t => String(t)),
     announcement: { ...baseCms.announcement, ...(src.announcement || {}) },
     navLinks: mergedNav,
     visibility: { ...baseCms.visibility, ...(src.visibility || {}) },
@@ -257,7 +272,15 @@ function mergeSiteConfig(raw = {}) {
 }
 
 function ensureCms(targetCfg = state.config) {
-  targetCfg.cms = mergeCmsConfig(targetCfg.cms);
+  const merged = mergeCmsConfig(targetCfg.cms);
+  // Merge in place: editors capture the cms object by reference, so replacing
+  // state.draftConfig.cms here would silently orphan their later edits.
+  if (targetCfg.cms && typeof targetCfg.cms === "object") {
+    Object.keys(targetCfg.cms).forEach((k) => { delete targetCfg.cms[k]; });
+    Object.assign(targetCfg.cms, merged);
+  } else {
+    targetCfg.cms = merged;
+  }
   return targetCfg.cms;
 }
 
@@ -329,6 +352,8 @@ function normalizeUrl(url = "") {
   if (/^(https?:\/\/|mailto:|#|\.\/)/i.test(clean)) return clean;
   return `https://${clean}`;
 }
+
+const isVerifiedAdmin = user => Boolean(user?.emailVerified && isAdminEmail(user.email));
 
 function isAdminEmail(email) {
   const clean = String(email || "").toLowerCase().trim();
@@ -529,9 +554,14 @@ function rebuildMergedProjects() {
   renderStats();
   renderProjects(state.activeProjectCategory);
   refreshHeroSlideshow();
-  if ($("admin-studio-modal")?.classList.contains("open")) {
-    state.draftProjects = structuredClone(state.projects);
-    renderAdminProjectsEditor();
+  if ($('admin-studio-modal')?.classList.contains('open') && !state.studioSaving) {
+    const oldDrafts = new Map((state.draftProjects || []).map(p => [String(p.id), p]));
+    const next = state.projects.map(p => oldDrafts.get(String(p.id))?._dirty ? oldDrafts.get(String(p.id)) : structuredClone(p));
+    const active = document.activeElement;
+    if (JSON.stringify(next) !== JSON.stringify(state.draftProjects) && !active?.matches('#admin-projects-list input, #admin-projects-list textarea')) {
+      state.draftProjects = next;
+      renderAdminProjectsEditor();
+    }
   }
 }
 
@@ -576,9 +606,10 @@ function applyCmsTheme(theme = {}) {
   }
   const rad = Math.max(6, Math.min(30, Number(theme.radius) || 16));
   const scale = Math.max(85, Math.min(120, Number(theme.fontScale) || 100));
-  const acc = theme.accent || "#38BDF8";
-  const acc2 = theme.accent2 || "#818CF8";
-  const safeCustomCss = IS_SAFE_MODE ? "" : String(theme.customCss || "").replace(/<\/style/gi, "");
+  const color = (value, fallback) => typeof value === 'string' && CSS.supports('color', value) ? value : fallback;
+  const acc = color(theme.accent, '#38BDF8');
+  const acc2 = color(theme.accent2, '#818CF8');
+  const safeCustomCss = TRUST_CMS_CODE && !IS_SAFE_MODE ? String(theme.customCss || '') : '';
   styleEl.textContent = `
     html { font-size: ${scale}%; }
     :root {
@@ -586,11 +617,11 @@ function applyCmsTheme(theme = {}) {
       --gold: ${acc};
       --accent-2: ${acc2};
       --gradient-brand: linear-gradient(135deg, ${acc} 0%, ${acc2} 100%);
-      --bg: ${theme.bgDark || "#090D16"};
+      --bg: ${color(theme.bgDark, '#090D16')};
       --radius-md: ${rad}px;
     }
     body.light-mode {
-      --bg: ${theme.bgLight || "#F8FAFC"};
+      --bg: ${color(theme.bgLight, '#F8FAFC')};
     }
     ${safeCustomCss}
   `;
@@ -598,7 +629,7 @@ function applyCmsTheme(theme = {}) {
 
 function applyCmsCustomCode(forceRunJs = false) {
   const cc = ensureCms().customCode || {};
-  const enabled = cc.enabled !== false && !IS_SAFE_MODE;
+  const enabled = TRUST_CMS_CODE && cc.enabled !== false && !IS_SAFE_MODE;
 
   const topHost = $("cms-custom-html-top");
   if (topHost) {
@@ -620,13 +651,8 @@ function applyCmsCustomCode(forceRunJs = false) {
     }
   }
 
-  window.MH_PAGE = {
-    state,
-    renderAllPublicSections,
-    showToast,
-    openAdminStudio,
-    setLiveEditMode
-  };
+  if (enabled) window.MH_PAGE = { state, renderAllPublicSections, showToast, openAdminStudio, setLiveEditMode };
+  else delete window.MH_PAGE;
 
   const jsCode = enabled ? String(cc.js || "").trim() : "";
   if (jsCode && (forceRunJs || jsCode !== state.lastCustomJs)) {
@@ -704,7 +730,7 @@ function applyCmsToDom() {
   const brandMark = document.querySelector(".brand-mark");
   if (brandMark) brandMark.src = iconSrc;
   document.querySelector('link[rel="icon"]')?.setAttribute("href", iconSrc);
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", iconSrc);
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", "./apple-touch-icon.png");
 
   // 2. עיצוב ו-CSS חי
   applyCmsTheme(cms.theme || {});
@@ -727,6 +753,16 @@ function applyCmsToDom() {
       if (cfg?.label) a.textContent = cfg.label;
     });
   });
+
+  const navOrder = [...new Set([...(cms.navOrder || []), ...Object.keys(navMap)])];
+  for (const nav of document.querySelectorAll('.main-nav, .footer-links')) {
+    const links = [...nav.querySelectorAll(':scope > a[href^="#"]')];
+    const ordered = [...links].sort((a, b) => navOrder.indexOf(a.hash.slice(1)) - navOrder.indexOf(b.hash.slice(1)));
+    if (links.some((link, i) => link !== ordered[i])) {
+      const next = links.at(-1)?.nextSibling || null;
+      ordered.forEach(a => nav.insertBefore(a, next));
+    }
+  }
 
   // 5. הצגה/הסתרה של סקציות וכפתורים
   const v = cms.visibility || {};
@@ -776,7 +812,24 @@ function applyCmsToDom() {
     inp.placeholder = (customPh !== undefined && customPh !== "") ? customPh : (inp.dataset.cmsDefaultPlaceholder || "");
   });
 
-  // 8. קוד HTML ו-JS חי בענן
+  // 8.5 נושאי טופס יצירת קשר (נשלט מהסטודיו)
+  const topicSel = $("msg-topic");
+  if (topicSel) {
+    const topics = (Array.isArray(cms.contactTopics) ? cms.contactTopics : []).map(t => String(t).trim()).filter(Boolean);
+    if (topics.length) {
+      const prevVal = topicSel.value;
+      const curKey = [...topicSel.options].map(o => o.value).join("\n");
+      if (curKey !== topics.join("\n")) {
+        topicSel.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+        if (topics.includes(prevVal)) topicSel.value = prevVal;
+      }
+    }
+  }
+
+  // 8.7 סדר הסקציות בדף (קישורי העוגן בתפריט לא מושפעים)
+  applySectionOrder();
+
+  // 9. קוד HTML ו-JS חי בענן
   applyCmsCustomCode(false);
 }
 
@@ -819,6 +872,17 @@ function renderProfileAndHero() {
   setText("hero-now-text", p.nowBuilding || p.tagline || "");
   setText("hero-primary-cta", h.primaryCta || "🚀 לאפליקציות והפרויקטים שלי");
   setText("hero-secondary-cta", h.secondaryCta || "💡 דברים מעניינים והמלצות");
+  setHref("hero-primary-cta", normalizeUrl(h.primaryCtaUrl) || "#projects");
+  setHref("hero-secondary-cta", normalizeUrl(h.secondaryCtaUrl) || "#curated");
+
+  // SEO / share-preview meta tags stay in sync with the editable profile fields
+  const setMetaContent = (selector, val) => { const m = document.querySelector(selector); if (m && val) m.setAttribute("content", val); };
+  const metaDesc = (p.metaDescription || "").trim() || h.description || "";
+  if (metaDesc) {
+    setMetaContent('meta[name="description"]', metaDesc);
+    setMetaContent('meta[property="og:description"]', metaDesc);
+  }
+  setMetaContent('meta[property="og:title"]', (p.shareTitle || "").trim() || p.siteTitle || "");
 
   setHref("hero-quick-link", mailHref);
   setText("hero-quick-prompt", h.quickPrompt || "יש רעיון, פידבק או שאלה? כתבו לי:");
@@ -842,6 +906,12 @@ function renderProfileAndHero() {
     }
     if (p.telegramUrl) {
       socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(normalizeUrl(p.telegramUrl))}" target="_blank" rel="noopener noreferrer">✈️ קישור ישיר</a>`;
+    }
+    if (p.linkedinUrl) {
+      socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(normalizeUrl(p.linkedinUrl))}" target="_blank" rel="noopener noreferrer">💼 LinkedIn</a>`;
+    }
+    if (p.youtubeUrl) {
+      socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(normalizeUrl(p.youtubeUrl))}" target="_blank" rel="noopener noreferrer">▶️ YouTube</a>`;
     }
     if (p.extraSocialUrl) {
       socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(normalizeUrl(p.extraSocialUrl))}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(p.extraSocialLabel || "קישור נוסף")}</a>`;
@@ -874,6 +944,32 @@ function getOrderedCategories(items, orderArr) {
   return unique.sort((a, b) => (rank.has(a) ? rank.get(a) : 9999) - (rank.has(b) ? rank.get(b) : 9999));
 }
 
+const REORDERABLE_SECTIONS = ["projects", "interests", "curated", "highlights", "faq", "contact"];
+function getSectionOrder(cms) {
+  const cur = (Array.isArray(cms?.sectionOrder) ? cms.sectionOrder : []).filter((id) => REORDERABLE_SECTIONS.includes(id));
+  return [...cur, ...REORDERABLE_SECTIONS.filter((id) => !cur.includes(id))];
+}
+function applySectionOrder() {
+  const main = $("main-content");
+  const anchor = $("cms-custom-html-bottom");
+  if (!main || !anchor) return;
+  getSectionOrder(ensureCms()).forEach((id) => {
+    const sec = document.getElementById(id);
+    if (sec) main.insertBefore(sec, anchor);
+  });
+}
+function moveSectionLive(secId, dir) {
+  if (!REORDERABLE_SECTIONS.includes(secId)) return;
+  const cms = ensureCms();
+  const order = getSectionOrder(cms);
+  const i = order.indexOf(secId);
+  const t = i + dir;
+  if (i < 0 || t < 0 || t >= order.length) return;
+  [order[i], order[t]] = [order[t], order[i]];
+  cms.sectionOrder = order;
+  quickSaveConfigNow("✅ סדר הסקציות עודכן ונשמר!");
+}
+
 function renderProjects(category = "__ALL__") {
   const cms = ensureCms();
   const sorted = [...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
@@ -889,9 +985,11 @@ function renderProjects(category = "__ALL__") {
   if (filterEl) {
     filterEl.hidden = cms.visibility?.showProjectFilters === false;
     const buttons = [{ key: "__ALL__", label: allLabel }, ...realCats.map((c) => ({ key: c, label: c }))];
+    const hadFocus = filterEl.contains(document.activeElement);
     filterEl.innerHTML = buttons.map((b) => `
-      <button type="button" class="filter-btn ${b.key === state.activeProjectCategory ? "active" : ""}" role="tab" aria-selected="${b.key === state.activeProjectCategory}" data-cat="${escapeHtml(b.key)}">${escapeHtml(b.label)}</button>
+      <button type="button" class="filter-btn ${b.key === state.activeProjectCategory ? "active" : ""}" aria-controls="projects-grid" aria-pressed="${b.key === state.activeProjectCategory}" data-cat="${escapeHtml(b.key)}">${escapeHtml(b.label)}</button>
     `).join("");
+    if (hadFocus) filterEl.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
     filterEl.querySelectorAll(".filter-btn").forEach((btn) => {
       btn.addEventListener("click", () => renderProjects(btn.dataset.cat));
     });
@@ -992,9 +1090,11 @@ function renderCurated(category = "__ALL__") {
   if (filterEl) {
     filterEl.hidden = cms.visibility?.showCuratedFilters === false;
     const buttons = [{ key: "__ALL__", label: allLabel }, ...realCats.map((c) => ({ key: c, label: c }))];
+    const hadFocus = filterEl.contains(document.activeElement);
     filterEl.innerHTML = realCats.length >= 1
-      ? buttons.map((b) => `<button type="button" class="filter-btn ${b.key === state.activeCuratedCategory ? "active" : ""}" role="tab" aria-selected="${b.key === state.activeCuratedCategory}" data-cur-cat="${escapeHtml(b.key)}">${escapeHtml(b.label)}</button>`).join("")
+      ? buttons.map((b) => `<button type="button" class="filter-btn ${b.key === state.activeCuratedCategory ? "active" : ""}" aria-controls="curated-grid" aria-pressed="${b.key === state.activeCuratedCategory}" data-cur-cat="${escapeHtml(b.key)}">${escapeHtml(b.label)}</button>`).join("")
       : "";
+    if (hadFocus) filterEl.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
     filterEl.querySelectorAll("[data-cur-cat]").forEach((btn) => {
       btn.addEventListener("click", () => renderCurated(btn.dataset.curCat));
     });
@@ -1146,7 +1246,7 @@ function renderHeroSlide(index, animate = true) {
   const applySlideContent = () => {
     const slideSrc = slide.image || "./icon.svg";
     setSmartImageSrc(imgEl, slideSrc, slide.liveUrl || "");
-    imgEl.alt = slide.title;
+    $('hero-image-button')?.setAttribute('aria-label', `הגדל תמונה: ${slide.title || 'פרויקט'}`);
     const heroCard = $("hero-showcase");
     const isIconSlide = slide.imageMode === "squircle" || slide.imageMode === "square";
     heroCard?.classList.toggle("is-app-icon", isIconSlide);
@@ -1160,11 +1260,13 @@ function renderHeroSlide(index, animate = true) {
 
     syncHeroOpenButton(slide);
 
-    const dotsHost = $("hero-dots");
+    const dotsHost = $('hero-dots');
     if (dotsHost) {
+      const activeDot = document.activeElement?.dataset.heroDot;
       dotsHost.innerHTML = state.heroSlides.length > 1
-        ? state.heroSlides.map((_, i) => `<button type="button" class="hero-dot ${i === state.heroSlideIndex ? "active" : ""}" data-hero-dot="${i}" aria-label="פריט ${i + 1}"></button>`).join("")
+        ? state.heroSlides.map((_, i) => `<button type="button" class="hero-dot ${i === state.heroSlideIndex ? "active" : ""}" data-hero-dot="${i}" aria-label="פריט ${i + 1}" aria-current="${i === state.heroSlideIndex}"></button>`).join("")
         : "";
+      if (activeDot !== undefined) dotsHost.querySelector(`[data-hero-dot="${activeDot}"]`)?.focus({ preventScroll: true });
       dotsHost.querySelectorAll("[data-hero-dot]").forEach((d) => {
         d.onclick = (e) => {
           e.stopPropagation();
@@ -1176,7 +1278,7 @@ function renderHeroSlide(index, animate = true) {
     imgEl.classList.remove("is-fading");
   };
 
-  if (animate) {
+  if (animate && !reducedMotion.matches) {
     imgEl.classList.add("is-fading");
     state.heroFadeTimer = setTimeout(() => {
       state.heroFadeTimer = null;
@@ -1190,10 +1292,16 @@ function renderHeroSlide(index, animate = true) {
 function restartHeroAutoplay() {
   if (state.heroTimer) clearInterval(state.heroTimer);
   const sec = Math.min(20, Math.max(2, Number(state.config.hero?.slideInterval || 5)));
-  if (state.heroSlides.length <= 1) return;
+  const toggle = $('hero-autoplay-btn');
+  if (toggle) {
+    toggle.hidden = state.heroSlides.length <= 1 || reducedMotion.matches;
+    toggle.textContent = state.heroAutoplayStopped ? 'הפעל מצגת' : 'השהה מצגת';
+  }
+  if (state.heroSlides.length <= 1 || reducedMotion.matches || state.heroAutoplayStopped) return;
   state.heroTimer = setInterval(() => {
-    if (state.heroPaused || state.liveEditMode) return;
-    if ($("lightbox")?.classList.contains("open") || $("admin-studio-modal")?.classList.contains("open")) return;
+    if (state.heroPaused || state.liveEditMode || document.hidden || activeDialog()) return;
+    const showcase = $('hero-showcase');
+    if (showcase?.contains(document.activeElement) && document.activeElement !== toggle) return;
     renderHeroSlide(state.heroSlideIndex + 1, true);
   }, sec * 1000);
 }
@@ -1304,10 +1412,10 @@ function navigateToSection(sectionId, { fromBack = false, skipHistory = false } 
   }
 
   if (cleanId === "top") {
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: scrollBehavior() });
   } else {
     const target = $(cleanId);
-    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (target && !target.hidden) target.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   }
 }
 
@@ -1327,8 +1435,14 @@ function initAppBackNavigation() {
     if (!hash || hash === "#" || hash === "#admin" || hash === "#main-content") return;
     const targetId = hash.slice(1);
     if (targetId !== "top" && !$(targetId)) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || link.target === '_blank') return;
     e.preventDefault();
     navigateToSection(targetId);
+    const target = $(targetId);
+    if (target && !target.hidden) {
+      if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+    }
   });
 
   window.addEventListener("popstate", () => {
@@ -1358,7 +1472,7 @@ function initAppBackNavigation() {
     }
     const legalEl = $("legal-notice-modal");
     if (legalEl?.classList.contains("open")) {
-      if (localStorage.getItem(LEGAL_ACK_KEY) === "1") {
+      if (storage.getItem(LEGAL_ACK_KEY) === "1") {
         closeModal("legal-notice-modal", { fromBack: true });
       }
       keepBackGuardAliveIfRoot();
@@ -1379,7 +1493,7 @@ function initAppBackNavigation() {
 
     const openModals = Array.from(document.querySelectorAll(".modal-backdrop.open"));
     if (openModals.length > 0) {
-      const topModal = openModals[openModals.length - 1];
+      const topModal = activeDialog() || openModals[openModals.length - 1];
       closeModal(topModal.id, { fromBack: true });
       keepBackGuardAliveIfRoot();
       return;
@@ -1389,6 +1503,7 @@ function initAppBackNavigation() {
     if (navEl?.classList.contains("open")) {
       navEl.classList.remove("open");
       $("menu-toggle")?.setAttribute("aria-expanded", "false");
+      $("menu-toggle")?.setAttribute("aria-label", "פתח תפריט");
       keepBackGuardAliveIfRoot();
       return;
     }
@@ -1405,7 +1520,7 @@ function initAppBackNavigation() {
     // 3) אם גללת למטה בדף — לחיצה ראשונה מחזירה למעלה לראש הדף
     if (window.scrollY > 220) {
       navSectionStack = ["top"];
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior: scrollBehavior() });
       keepBackGuardAliveIfRoot();
       return;
     }
@@ -1426,6 +1541,41 @@ function initAppBackNavigation() {
   });
 }
 
+const dialogStack = [];
+const activeDialog = () => dialogStack.at(-1)?.element;
+const dialogTabStops = el => [...el.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [tabindex]')]
+  .filter(node => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length);
+
+function refreshDialogBoundary() {
+  const active = activeDialog();
+  document.body.classList.toggle('dialog-open', Boolean(active));
+  // Main overlays in this app are direct children of body.
+  for (const child of document.body.children) {
+    if (child.matches('script, #toast-container')) continue;
+    child.inert = Boolean(active && child !== active);
+  }
+}
+
+function activateDialog(element) {
+  dialogStack.push({ element, opener: document.activeElement });
+  refreshDialogBoundary();
+  element.tabIndex = -1;
+  (dialogTabStops(element)[0] || element).focus({ preventScroll: true });
+}
+
+function deactivateDialog(element) {
+  const idx = dialogStack.findIndex(item => item.element === element);
+  if (idx < 0) return;
+  const wasTop = idx === dialogStack.length - 1;
+  const [{ opener }] = dialogStack.splice(idx, 1);
+  refreshDialogBoundary();
+  if (wasTop && opener?.getClientRects().length && (!activeDialog() || activeDialog().contains(opener))) {
+    opener.focus({ preventScroll: true });
+  } else if (wasTop && activeDialog()) {
+    (dialogTabStops(activeDialog())[0] || activeDialog()).focus({ preventScroll: true });
+  }
+}
+
 function openLightboxWithList(items, startIdx = 0) {
   if (!items || !items.length) return;
   const lb = $("lightbox");
@@ -1434,8 +1584,10 @@ function openLightboxWithList(items, startIdx = 0) {
   state.lightboxIndex = startIdx;
   showLightboxSlide();
   lb?.classList.add("open");
-  document.body.style.overflow = "hidden";
-  if (!wasOpen) pushNavHistoryEntry("overlay", "lightbox");
+  if (!wasOpen && lb) {
+    activateDialog(lb);
+    pushNavHistoryEntry('overlay', 'lightbox');
+  }
 }
 
 function openLightboxForProject(projIdx) {
@@ -1455,7 +1607,7 @@ function closeLightbox(opts) {
   const lb = $("lightbox");
   const wasOpen = lb?.classList.contains("open");
   lb?.classList.remove("open");
-  document.body.style.overflow = "";
+  if (wasOpen) deactivateDialog(lb);
   if (wasOpen && !safeOpts.fromBack && !safeOpts.skipHistoryBack) popOverlayHistoryIfTop("lightbox");
 }
 
@@ -1464,8 +1616,10 @@ function openModal(id, opts = {}) {
   if (!el) return;
   const wasOpen = el.classList.contains("open");
   el.classList.add("open");
-  document.body.style.overflow = "hidden";
-  if (!wasOpen && !opts.skipHistory) pushNavHistoryEntry("overlay", id);
+  if (!wasOpen) {
+    activateDialog(el);
+    if (!opts.skipHistory) pushNavHistoryEntry('overlay', id);
+  }
 }
 
 function closeModal(id, opts) {
@@ -1473,9 +1627,19 @@ function closeModal(id, opts) {
   const el = $(id);
   if (!el) return;
   const wasOpen = el.classList.contains("open");
-  el.classList.remove("open");
-  document.body.style.overflow = "";
+  if (wasOpen && id === 'admin-studio-modal') {
+    if (!safeOpts.force && state.studioSaving) return false;
+    if (!safeOpts.force && state.studioHasUnsaved && !confirm('לצאת מהסטודיו בלי לפרסם את השינויים?')) {
+      if (safeOpts.fromBack) pushNavHistoryEntry('overlay', id);
+      return false;
+    }
+    markStudioDirty(false);
+    applyCmsTheme(ensureCms().theme || {});
+  }
+  el.classList.remove('open');
+  if (wasOpen) deactivateDialog(el);
   if (wasOpen && !safeOpts.fromBack && !safeOpts.skipHistoryBack) popOverlayHistoryIfTop(id);
+  return true;
 }
 
 // =========================================================================
@@ -1536,7 +1700,7 @@ async function openShareFlow() {
 // =========================================================================
 function getAiConfig() {
   try {
-    const raw = JSON.parse(localStorage.getItem(AI_CFG_KEY) || "{}");
+    const raw = state.isAdmin ? (state.adminAiConfig || {}) : {};
     return {
       provider: raw.provider || "auto",
       gemini: (raw.gemini || "").trim(),
@@ -1559,12 +1723,12 @@ function saveAiConfigFromUi() {
     grok: ($("ai-key-grok")?.value || "").replace(/\s+/g, ""),
     openai: ($("ai-key-openai")?.value || "").replace(/\s+/g, "")
   };
-  localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg));
+  if (state.isAdmin) state.adminAiConfig = cfg;
   return cfg;
 }
 
 async function saveAiConfigToCloud(cfg, silent = false) {
-  if (!db || !state.isAdmin) return false;
+  if (!db || !state.isAdmin || !navigator.onLine) throw new Error('נדרש חיבור לניהול בענן.');
   const payload = {
     provider: String(cfg?.provider || "auto").slice(0, 40),
     gemini: String(cfg?.gemini || "").trim().slice(0, 300),
@@ -1574,8 +1738,9 @@ async function saveAiConfigToCloud(cfg, silent = false) {
     openai: String(cfg?.openai || "").trim().slice(0, 300),
     updatedAt: new Date().toISOString()
   };
-  await setDoc(doc(db, "adminSecrets", "aiConfig"), payload);
-  localStorage.setItem(AI_CFG_KEY, JSON.stringify(payload));
+  const uid = state.user?.uid;
+  await setDoc(doc(db, 'adminSecrets', 'aiConfig'), payload);
+  if (state.isAdmin && state.user?.uid === uid) state.adminAiConfig = payload;
   if (!silent) showToast("☁️ הגדרות ומפתחות ה-AI נשמרו בענן בהצלחה!", "success");
   return true;
 }
@@ -1583,7 +1748,10 @@ async function saveAiConfigToCloud(cfg, silent = false) {
 function subscribeToAdminSecrets() {
   if (!db || !state.isAdmin) return;
   if (state.unsubAdminSecrets) state.unsubAdminSecrets();
-  state.unsubAdminSecrets = onSnapshot(doc(db, "adminSecrets", "aiConfig"), (snap) => {
+  const uid = state.user.uid;
+  state.unsubAdminSecrets = onSnapshot(doc(db, 'adminSecrets', 'aiConfig'), (snap) => {
+    if (!state.isAdmin || state.user?.uid !== uid || snap.metadata?.hasPendingWrites) return;
+    if ($('admin-studio-modal')?.classList.contains('open') && state.studioAiDirty) return;
     if (snap.exists()) {
       const d = snap.data() || {};
       const synced = {
@@ -1594,14 +1762,12 @@ function subscribeToAdminSecrets() {
         grok: (d.grok || "").trim(),
         openai: (d.openai || "").trim()
       };
-      localStorage.setItem(AI_CFG_KEY, JSON.stringify(synced));
+      state.adminAiConfig = synced;
       populateAiSettingsUi();
-    } else {
-      const localCfg = getAiConfig();
-      if (localCfg.gemini || localCfg.groq || localCfg.openrouter || localCfg.grok || localCfg.openai) {
-        saveAiConfigToCloud(localCfg, true).catch(() => {});
-      }
-    }
+    } else { state.adminAiConfig = null; populateAiSettingsUi(); }
+  }, () => {
+    if (state.user?.uid !== uid) return;
+    showToast('לא ניתן לקרוא את הגדרות ה-AI בענן.', 'error');
   });
 }
 
@@ -1751,8 +1917,30 @@ function extractJsonObject(raw) {
 // =========================================================================
 // Firebase Cloud Sync & Auth
 // =========================================================================
+function startCloud() {
+  if (!isFirebaseConfigured() || !navigator.onLine) return Promise.resolve(false);
+  return firebaseStart ||= (async () => {
+    try {
+      const [core, authentication, database] = await Promise.all([
+        import('https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js'),
+        import('https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js'),
+        import('https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js')
+      ]);
+      ({ initializeApp } = core);
+      ({ getAuth, signInWithPopup, signInWithRedirect, getRedirectResult,
+        GoogleAuthProvider, signOut, onAuthStateChanged } = authentication);
+      ({ initializeFirestore, getFirestore, memoryLocalCache, doc, getDoc, getDocs,
+        setDoc, deleteDoc, collection, onSnapshot, query, orderBy, writeBatch, runTransaction, getDocFromServer, getDocsFromServer, serverTimestamp, Bytes } = database);
+      return initFirebase();
+    } catch (err) {
+      console.warn('Firebase SDK unavailable', err);
+      setCloudStatus('offline', 'הענן לא זמין כרגע');
+      return false;
+    }
+  })().then(ok => { if (!ok) firebaseStart = null; return ok; });
+}
+
 function initFirebase() {
-  if (!isFirebaseConfigured()) return;
   try {
     app = initializeApp(firebaseConfig);
     auth = getAuth(app);
@@ -1763,7 +1951,7 @@ function initFirebase() {
     }
 
     getRedirectResult(auth).then((res) => {
-      if (res?.user && isAdminEmail(res.user.email)) {
+      if (isVerifiedAdmin(res?.user)) {
         showToast("✅ התחברת בהצלחה ל-MH-PAGE", "success");
       }
     }).catch((err) => {
@@ -1772,68 +1960,89 @@ function initFirebase() {
       }
     });
 
-    onSnapshot(doc(db, "siteConfig", "main"), (snap) => {
-      if (snap.exists()) {
-        if (state.liveEditSession) return;
-        const raw = snap.data() || {};
-        const hadBlockedEmail = String(raw?.profile?.email || "").trim().toLowerCase() === BLOCKED_PUBLIC_EMAIL;
-        state.config = mergeSiteConfig(raw);
-        fastCache.set("config", state.config);
-        renderAllPublicSections();
-        if (hadBlockedEmail && state.isAdmin) {
-          setDoc(doc(db, "siteConfig", "main"), { profile: state.config.profile }, { merge: true }).catch(() => {});
-        }
+    onSnapshot(doc(db, 'siteConfig', 'main'), { includeMetadataChanges: true }, (snap) => {
+      if (snap.metadata?.hasPendingWrites || snap.metadata?.fromCache) {
+        setCloudStatus('offline', 'ממתין לאישור מהענן');
+        return;
       }
-      setCloudStatus("online", "מסונכרן לענן ✓");
-    }, () => {
-      setCloudStatus("offline", "עובד ממטמון מקומי");
-    });
+      state.cloudRawConfig = snap.exists() ? snap.data() : null;
+      const saved = mergeSiteConfig(state.cloudRawConfig || {});
+      fastCache.set(publicCacheKey('config'), saved);
+      if (!state.liveEditSession) {
+        state.config = saved;
+        renderAllPublicSections();
+      }
+      setCloudStatus('online', 'מסונכרן לענן ✓');
+    }, () => setCloudStatus('offline', 'הענן לא זמין. מציג את העותק האחרון.'));
 
-    onSnapshot(collection(db, "projects"), (snap) => {
-      state.cloudProjects = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      fastCache.set("cloudProjects", state.cloudProjects);
-      rebuildMergedProjects();
-    });
+    onSnapshot(collection(db, 'projects'), { includeMetadataChanges: true }, (snap) => {
+      if (snap.metadata?.hasPendingWrites || snap.metadata?.fromCache) return;
+      state.cloudProjects = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+      fastCache.set(publicCacheKey('cloudProjects'), state.cloudProjects);
+      if (!state.liveEditSession) rebuildMergedProjects();
+    }, () => setCloudStatus('offline', 'אין גישה לפרויקטים בענן.'));
 
     onAuthStateChanged(auth, (user) => {
+      if (state.user?.uid !== user?.uid || (state.isAdmin && !isVerifiedAdmin(user))) clearAdminSession();
       state.user = user;
-      state.isAdmin = Boolean(user && isAdminEmail(user.email));
+      state.isAdmin = isVerifiedAdmin(user);
       updateAdminUiState();
+      backupUi?.sessionChanged();
+      if (user && $('cloud-backup-modal')?.classList.contains('open')) $('mh-cloud-check')?.focus();
 
       if (state.isAdmin) {
-        localStorage.setItem(ADMIN_KNOWN_KEY, "1");
+        storage.setItem(ADMIN_KNOWN_KEY, "1");
         closeModal("admin-login-modal", { skipHistoryBack: true });
         closeModal("legal-notice-modal", { skipHistoryBack: true });
         subscribeToMessages();
         subscribeToAdminSecrets();
+        const legacy = $('ai-load-legacy-btn');
+        if (legacy) legacy.hidden = firebaseConfig.projectId !== DEFAULT_FIREBASE_CONFIG.projectId || !storage.getItem(AI_CFG_KEY);
       } else {
         maybeShowFirstVisitLegalNotice();
         if (state.unsubMessages) { state.unsubMessages(); state.unsubMessages = null; }
         if (state.unsubAdminSecrets) { state.unsubAdminSecrets(); state.unsubAdminSecrets = null; }
         state.messages = [];
         if (user && !state.isAdmin) {
-          localStorage.removeItem(AI_CFG_KEY);
           populateAiSettingsUi();
           const warn = $("admin-login-warning");
           if (warn) {
             warn.style.display = "block";
             warn.textContent = `לחשבון ${user.email} אין הרשאת ניהול ב-MH-PAGE.`;
           }
-          signOut(auth).catch(() => {});
         }
       }
     });
+    return true;
   } catch (err) {
-    console.error("Firebase init failed:", err);
+    console.warn('Firebase init failed:', err);
+    return false;
   }
+}
+
+function clearAdminSession() {
+  state.unsubMessages?.(); state.unsubMessages = null;
+  state.unsubAdminSecrets?.(); state.unsubAdminSecrets = null;
+  state.messages = [];
+  state.adminAiConfig = null;
+  state.draftConfig = state.draftProjects = state.lastJsonRollback = null;
+  state.studioAiDirty = false;
+  if ($('ai-load-legacy-btn')) $('ai-load-legacy-btn').hidden = true;
+  closeModal('admin-studio-modal', { force: true });
+  ['admin-messages-list', 'admin-firebase-editor', 'live-edit-fields'].forEach(id => $(id)?.replaceChildren());
+  ['ai-sandbox-input', 'ai-sandbox-output'].forEach(id => { if ($(id)) $(id).value = ''; });
+  ['new-messages-badge', 'tab-messages-count'].forEach(id => { if ($(id)) { $(id).hidden = true; $(id).textContent = ''; } });
+  populateAiSettingsUi();
 }
 
 function subscribeToMessages() {
   if (!db || !state.isAdmin) return;
   if (state.unsubMessages) state.unsubMessages();
-  const q = query(collection(db, "messages"), orderBy("createdAt", "desc"));
+  const uid = state.user.uid;
+  const q = query(collection(db, 'messages'), orderBy('createdAt', 'desc'));
   state.unsubMessages = onSnapshot(q, (snap) => {
-    state.messages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (!state.isAdmin || state.user?.uid !== uid) return;
+    state.messages = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
     const newCount = state.messages.filter((m) => m.status === "new").length;
     ["new-messages-badge", "tab-messages-count"].forEach((id) => {
       const el = $(id);
@@ -1841,7 +2050,12 @@ function subscribeToMessages() {
       el.textContent = String(newCount);
       el.hidden = newCount === 0;
     });
-    if ($("admin-studio-modal")?.classList.contains("open")) renderAdminMessages();
+    if ($('admin-studio-modal')?.classList.contains('open')) renderAdminMessages();
+  }, () => {
+    if (state.user?.uid !== uid) return;
+    state.messages = [];
+    const host = $('admin-messages-list');
+    if (host) host.textContent = 'אין גישה לתיבת ההודעות. בדקו את החיבור וההרשאות.';
   });
 }
 
@@ -1855,18 +2069,24 @@ function updateAdminUiState() {
   }
 }
 
-async function handleGoogleAdminLogin() {
-  const warn = $("admin-login-warning");
-  if (!isFirebaseConfigured() || !auth) {
-    if (warn) { warn.style.display = "block"; warn.textContent = "יש לבדוק את הגדרות Firebase בקובץ firebase-config.js."; }
+async function handleGoogleAdminLogin(forBackup = false) {
+  const warn = $(forBackup === true ? 'mh-cloud-status' : 'admin-login-warning');
+  if (!auth) {
+    const ready = await startCloud();
+    if (ready && auth) return handleGoogleAdminLogin(forBackup);
+    if (warn) {
+      warn.style.display = 'block';
+      warn.textContent = !navigator.onLine ? 'אין חיבור לרשת. ההתחברות לניהול דורשת אינטרנט.' :
+        'החיבור לענן עדיין לא זמין. נסו שוב, או רעננו לאחר שחזר החיבור. אם הבעיה נמשכת, בדקו את הגדרות Firebase.';
+    }
     return;
   }
-  if (warn) warn.style.display = "none";
+  if (warn) { warn.textContent = ''; warn.style.display = forBackup === true ? '' : 'none'; }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   try {
-    await signInWithPopup(auth, provider);
-    showToast("✅ התחברת בהצלחה ל-MH-PAGE", "success");
+    const result = await signInWithPopup(auth, provider);
+    if (isVerifiedAdmin(result?.user) || forBackup === true && result?.user) showToast('✅ התחברת בהצלחה ל-MH-PAGE', 'success');
   } catch (err) {
     if (err.code === "auth/popup-closed-by-user") return;
     if (
@@ -1933,6 +2153,11 @@ function setLiveEditMode(enabled) {
       el.removeAttribute("data-live-editable");
       el.classList.remove("live-editing-active");
     });
+    document.querySelectorAll('[data-visual-edit]').forEach(el => {
+      if (el.dataset.visualTab) { el.removeAttribute('tabindex'); delete el.dataset.visualTab; }
+      delete el.dataset.visualEdit;
+      visualEditors.delete(el);
+    });
     restartHeroAutoplay();
   }
 }
@@ -1942,24 +2167,14 @@ async function finishLiveEditAndSave() {
     setLiveEditMode(false);
     return;
   }
-  if (!$("live-edit-drawer")?.hidden && $("live-edit-save-btn")) {
-    await $("live-edit-save-btn").onclick?.();
+  if (!$('live-edit-drawer')?.hidden && $('live-edit-save-btn')) {
+    if ($('live-edit-save-btn').disabled) return;
+    await $('live-edit-save-btn').onclick?.();
+    if (!$('live-edit-drawer')?.hidden) return; // a failed drawer save stays open
   }
-  if (db && state.isAdmin) {
-    if (new Blob([JSON.stringify(state.config)]).size > 980000) {
-      showToast("⚠️ הגדרות האתר חורגות ממגבלת 1MB בענן (הקטן תמונה ונסה שוב).", "error");
-      return;
-    }
-    try {
-      await setDoc(doc(db, "siteConfig", "main"), sanitizeConfigEmails(state.config));
-      setCloudStatus("online", "מסונכרן לענן ✓");
-    } catch (err) {
-      showToast(`❌ השמירה לענן נכשלה: ${err.message}`, "error");
-      return;
-    }
-  }
+  // Object drawers and explicit context actions perform their own writes. Never upload
+  // the entire live preview again on exit, especially after a conflicting write.
   setLiveEditMode(false);
-  showToast("✅ כל השינויים נשמרו בענן ויצאת ממצב עריכה!", "success");
 }
 
 async function discardLiveEditAndExit() {
@@ -1974,34 +2189,14 @@ async function discardLiveEditAndExit() {
     JSON.stringify(state.config) !== JSON.stringify(snap.config) ||
     JSON.stringify(state.cloudProjects) !== JSON.stringify(snap.cloudProjects || [])
   );
-  if (hasDiff && !confirm("לבטל את כל השינויים שעשית מאז הכניסה למצב עריכה ולצאת ללא שמירה?")) return;
-
+  if (hasDiff && !confirm('לצאת ולבטל את העריכה הנוכחית? שינויים שכבר פורסמו יישארו באתר.')) return;
   closeLiveEditDrawer(true, { skipHistoryBack: true });
   closeCmsContextMenu();
-  if (snap && hasDiff) {
-    state.config = mergeSiteConfig(structuredClone(snap.config));
-    state.projects = structuredClone(snap.projects);
-    if (db && state.isAdmin && state.liveSessionDirty) {
-      try {
-        const batch = writeBatch(db);
-        batch.set(doc(db, "siteConfig", "main"), state.config);
-        const snapIds = new Set((snap.cloudProjects || []).map((p) => String(p.id)));
-        (state.cloudProjects || []).forEach((p) => {
-          if (!snapIds.has(String(p.id))) batch.delete(doc(db, "projects", String(p.id)));
-        });
-        (snap.cloudProjects || []).forEach((p) => {
-          const { id, isAutoDetected, _dirty, ...rest } = p;
-          batch.set(doc(db, "projects", String(id)), rest);
-        });
-        await batch.commit();
-      } catch (err) {
-        console.warn("Discard cloud revert warning:", err);
-      }
-    }
-    renderAllPublicSections();
-  }
+  if (state.cloudRawConfig !== undefined) state.config = mergeSiteConfig(state.cloudRawConfig || {});
+  rebuildMergedProjects();
+  renderAllPublicSections();
   setLiveEditMode(false);
-  showToast("↩️ יצאת ללא שמירה — האתר חזר בדיוק למצב שלפני העריכה");
+  showToast('יצאת ממצב עריכה. שינויים שכבר פורסמו נשארו באתר.');
 }
 
 function openDirectTextOverrideDrawer(el, title = "עריכת טקסט ישירה") {
@@ -2073,6 +2268,9 @@ function resolveLiveObjectMenu(rawEl) {
   if (!rawEl || rawEl.closest(".modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar, #toast-container, #scroll-dock, #lightbox")) {
     return null;
   }
+  const specific = rawEl.closest('[data-visual-edit]');
+  const visual = visualEditors.get(specific);
+  if (visual) return { el: specific, title: visual.title, actions: [{ icon: '✏️', label: visual.title, primary: true, run: visual.run }] };
   const cms = ensureCms();
   const triggerPencil = (el) => () => el?.querySelector(":scope > .live-edit-pencil")?.click();
 
@@ -2104,6 +2302,31 @@ function resolveLiveObjectMenu(rawEl) {
     return {
       el: hdrContact, title: "✉️ כפתור 'דבר איתי' בסרגל העליון", sub: hdrContact.textContent.replace(/✏️/g, "").trim(),
       actions: [{ icon: "✏️", label: "ערוך כיתוב הכפתור", primary: true, run: () => openDirectTextOverrideDrawer(hdrContact) }]
+    };
+  }
+
+  // 1.7 כפתורי ה-CTA באזור הפתיחה (כיתוב + יעד)
+  const heroCta = rawEl.closest("#hero-primary-cta, #hero-secondary-cta");
+  if (heroCta) {
+    const isPrim = heroCta.id === "hero-primary-cta";
+    const txtKey = isPrim ? "primaryCta" : "secondaryCta";
+    const urlKey = isPrim ? "primaryCtaUrl" : "secondaryCtaUrl";
+    return {
+      el: heroCta,
+      title: `🔘 כפתור פתיחה ${isPrim ? "ראשי" : "משני"}`,
+      sub: heroCta.textContent.trim(),
+      actions: [
+        {
+          icon: "✏️", label: "ערוך כיתוב ויעד כפתור", primary: true,
+          run: () => openLiveEditDrawer({
+            el: heroCta, title: "עריכת כפתור פתיחה", type: "config",
+            fields: [
+              { label: "כיתוב הכפתור", get: () => state.config.hero[txtKey] || "", set: (v) => state.config.hero[txtKey] = v },
+              { label: "יעד (קישור או #סקציה)", dir: "ltr", get: () => state.config.hero[urlKey] || "", set: (v) => state.config.hero[urlKey] = v.trim() }
+            ]
+          })
+        }
+      ]
     };
   }
 
@@ -2326,6 +2549,10 @@ function resolveLiveObjectMenu(rawEl) {
       el: secHdr, title: "📝 כותרת סקציה", sub: secHdr.querySelector("h2")?.textContent?.trim() || "",
       actions: [
         { icon: "✏️", label: "ערוך כותרת ותיאור הסקציה", primary: true, run: triggerPencil(secHdr) },
+        ...(sec?.id && REORDERABLE_SECTIONS.includes(sec.id) ? [
+          { icon: "↑", label: "הזז סקציה למעלה", run: () => moveSectionLive(sec.id, -1) },
+          { icon: "↓", label: "הזז סקציה למטה", run: () => moveSectionLive(sec.id, 1) }
+        ] : []),
         ...(visKey ? [{ icon: "👁️", label: "הסתר סקציה זו מהאתר", danger: true, run: () => { ensureCms().visibility[visKey] = false; quickSaveConfigNow("👁️ הסקציה הוסתרה (ניתן להחזיר בסטודיו ← עיצוב)"); } }] : [])
       ]
     };
@@ -2438,7 +2665,8 @@ function initUniversalObjectEditor() {
   document.addEventListener("pointerdown", (e) => {
     if (!state.liveEditMode) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (e.target.closest("input, textarea, select, .modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar, #toast-container")) return;
+    if (e.target.closest(".modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar, #toast-container, .live-edit-pencil")) return;
+    if (!e.target.closest("[data-visual-edit], [data-cms-text], [data-live-editable]")) return;
 
     cancelHold();
     startX = e.clientX; startY = e.clientY;
@@ -2468,13 +2696,22 @@ function initUniversalObjectEditor() {
       return;
     }
     if (!state.liveEditMode) return;
-    if (e.target.closest(".modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar, .live-edit-pencil, .filter-btn, .hero-slide-nav, .hero-dot, .faq-question")) return;
+    if (e.target.closest(".modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar, .live-edit-pencil, .filter-btn, .hero-slide-nav, .hero-dot, .faq-question, #menu-toggle")) return;
+    const marked = e.target.closest('[data-visual-edit], [data-cms-text], [data-live-editable]');
+    const entry = visualEditors.get(marked);
+    if (entry && !entry.keepAction && state.clickTextEditEnabled) {
+      e.preventDefault(); e.stopPropagation(); entry.run(); return;
+    }
 
     const txtTarget = state.clickTextEditEnabled ? e.target.closest("[data-cms-text]") : null;
     if (txtTarget) {
       e.preventDefault(); e.stopPropagation();
       openDirectTextOverrideDrawer(txtTarget);
       return;
+    }
+    const pencil = marked?.querySelector(':scope > .live-edit-pencil');
+    if (pencil && state.clickTextEditEnabled) {
+      e.preventDefault(); e.stopPropagation(); pencil.click(); return;
     }
     const anchor = e.target.closest("a[href]");
     if (anchor) {
@@ -2484,11 +2721,19 @@ function initUniversalObjectEditor() {
   }, true);
 
   document.addEventListener("contextmenu", (e) => {
-    if (!state.liveEditMode) return;
-    if (e.target.closest("input, textarea, select, .modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar")) return;
+    if (!state.liveEditMode || !e.target.closest('[data-visual-edit], [data-cms-text], [data-live-editable]')) return;
+    if (e.target.closest('.modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar')) return;
     e.preventDefault();
     cancelHold();
     openCmsContextMenu(e.target, e.clientX, e.clientY);
+  });
+  document.addEventListener('keydown', e => {
+    if (!state.liveEditMode || !e.target.matches('[data-visual-edit], [data-live-editable], [data-cms-text]')) return;
+    if (!(e.key === 'ContextMenu' || e.key === 'F10' && e.shiftKey || e.key === 'Enter' && e.target.dataset.visualTab)) return;
+    e.preventDefault();
+    const box = e.target.getBoundingClientRect();
+    openCmsContextMenu(e.target, box.left, box.bottom);
+    $('cms-ctx-actions')?.querySelector('button')?.focus();
   });
 }
 
@@ -2513,6 +2758,102 @@ function ensureConfigReady() {
   state.config.profile = { ...DEFAULT_SITE_CONFIG.profile, ...(state.config.profile || {}) };
   state.config.hero = { ...DEFAULT_SITE_CONFIG.hero, ...(state.config.hero || {}) };
   state.config.sections = { ...DEFAULT_SECTIONS, ...(state.config.sections || {}) };
+}
+
+const visualEditors = new WeakMap();
+function visualField(target, key, label, type = 'text', dir) {
+  return { label, type, dir, get: () => target()[key] ?? '', set: v => { target()[key] = v; } };
+}
+function mountVisualEditors() {
+  const mark = (el, title, run, keepAction = false) => {
+    if (!el) return;
+    if (!el.matches('a,button,input,select,textarea,[tabindex]')) {
+      el.tabIndex = 0;
+      el.dataset.visualTab = '1';
+    }
+    el.dataset.visualEdit = '1';
+    visualEditors.set(el, { title, run: () => run(el), keepAction });
+  };
+  const drawer = (el, title, fields) => openLiveEditDrawer({ el, title, fields, type: 'config' });
+  const cfg = () => state.config;
+  const cms = () => ensureCms();
+  const profile = () => cfg().profile;
+  const hero = () => cfg().hero;
+  const bind = (id, target, key, label, dir) => mark($(id), label, el => drawer(el, label, [visualField(target, key, label, 'text', dir)]));
+  const viaPencil = (el, host, title, keepAction = false) => {
+    if (!host?.querySelector(':scope > .live-edit-pencil')) return;
+    mark(el, title, () => host.querySelector(':scope > .live-edit-pencil')?.click(), keepAction);
+  };
+  document.querySelectorAll('.main-nav a, .footer-links a').forEach(el => {
+    const key = el.hash?.slice(1);
+    if (!Object.hasOwn(cms().navLinks, key)) return;
+    mark(el, 'עריכת פריט ניווט', a => drawer(a, 'עריכת פריט ניווט', [{
+      label: 'כיתוב הפריט', type: 'toggle-text', get: () => cms().navLinks[key].label,
+      set: v => { cms().navLinks[key].label = v; },
+      getChecked: () => cms().navLinks[key].visible !== false,
+      setChecked: v => { cms().navLinks[key].visible = v; }
+    }, {
+      label: 'מקום בתפריט הראשי', type: 'choice',
+      choices: Object.keys(cms().navLinks).map((_, i) => [String(i), String(i+1)]),
+      get: () => String([...new Set([...cms().navOrder, ...Object.keys(cms().navLinks)])].indexOf(key)),
+      set: v => { const order = [...new Set([...cms().navOrder, ...Object.keys(cms().navLinks)])].filter(k => k !== key); order.splice(Number(v), 0, key); cms().navOrder = order; }
+    }]));
+  });
+  for (const [id, base] of [['hero-primary-cta', 'primaryCta'], ['hero-secondary-cta', 'secondaryCta']]) {
+    mark($(id), 'עריכת כפתור פתיחה', el => drawer(el, 'עריכת כפתור פתיחה', [
+      visualField(hero, base, 'כיתוב הכפתור'), visualField(hero, base + 'Url', 'יעד (HTTPS או #סקציה)', 'text', 'ltr')
+    ]));
+  }
+  mark(document.querySelector('.brand-mark'), 'עריכת תמונת לוגו', el => drawer(el, 'עריכת תמונת לוגו', [
+    visualField(cms, 'brandIcon', 'תמונה מהמכשיר', 'image'), visualField(cms, 'brandIcon', 'כתובת תמונה', 'text', 'ltr')
+  ]));
+  bind('brand-kicker', profile, 'brandKicker', 'שם המותג');
+  bind('brand-first', profile, 'brandFirst', 'שם פרטי');
+  bind('brand-last', profile, 'brandLast', 'שם משפחה');
+  bind('brand-subtitle', profile, 'subtitle', 'תיאור המותג');
+  bind('contact-email-link', profile, 'email', 'כתובת דוא״ל', 'ltr');
+  bind('contact-github-link', profile, 'githubUrl', 'קישור GitHub', 'ltr');
+  bind('contact-location', profile, 'location', 'מיקום');
+  bind('contact-status', profile, 'nowBuilding', 'סטטוס נוכחי');
+  bind('hero-quick-prompt', hero, 'quickPrompt', 'כיתוב יצירת קשר');
+  bind('hero-quick-email', profile, 'email', 'כתובת דוא״ל', 'ltr');
+  bind('footer-year', profile, 'footerText', 'טקסט זכויות יוצרים');
+  for (const [i, key] of [['linkedin', 'linkedinUrl'], ['youtube', 'youtubeUrl']]) {
+    const a = [...document.querySelectorAll('#social-links a')].find(a => a.textContent.trim().toLowerCase().includes(i));
+    mark(a, 'עריכת קישור חברתי', el => drawer(el, 'עריכת קישור חברתי', [visualField(profile, key, 'כתובת קישור', 'text', 'ltr')]));
+  }
+  const announcement = () => cms().announcement;
+  mark($('site-announcement-text'), 'עריכת פס הודעה', el => drawer(el, 'עריכת פס הודעה', [
+    visualField(announcement, 'enabled', 'הצג באתר', 'checkbox'), visualField(announcement, 'text', 'תוכן ההודעה', 'textarea'),
+    { label: 'סגנון הודעה', type: 'choice', choices: [['accent','רגיל'], ['success','הצלחה'], ['warning','התראה'], ['danger','חשוב']], get: () => announcement().tone, set: v => { announcement().tone = v; } }
+  ]));
+  document.querySelectorAll('#message-form [data-cms-placeholder-key]').forEach(el => {
+    const label = el.labels?.[0];
+    if (label?.dataset.cmsText) mark(el, 'עריכת כיתוב שדה והנחיה', () => openDirectTextOverrideDrawer(label), true);
+  });
+  const topic = $('msg-topic');
+  const editTopics = el => drawer(el, 'עריכת נושאי ההודעה', [{
+    label: 'נושא אחד בכל שורה', type: 'textarea', rows: 5, get: () => cms().contactTopics.join('\n'),
+    set: v => { cms().contactTopics = [...new Set(v.split(/\r?\n/).map(x => x.trim().slice(0,160)).filter(Boolean))].slice(0,30); }
+  }]);
+  mark(topic, 'עריכת נושאי ההודעה', editTopics, true);
+  attachLivePencil(topic?.closest('.form-group'), 'עריכת נושאי ההודעה', editTopics);
+  document.querySelectorAll('[data-live-editable]').forEach(host => {
+    if (host.matches('.main-nav, .brand-logo, .footer-inner')) return;
+    for (const el of host.querySelectorAll(':scope > :is(h2,h3,p,.section-eyebrow,.project-image-wrap,.curated-top,.stat-value,.stat-label,.faq-question,.faq-answer)')) {
+      if (el.dataset.cmsText || visualEditors.has(el)) continue;
+      viaPencil(el, host, 'עריכת תוכן הכרטיס', el.matches('.faq-question'));
+    }
+  });
+  for (const id of ['hero-featured-caption','hero-slide-desc','hero-slide-cat','hero-slide-status','hero-image-button','hero-slide-open-btn']) {
+    viaPencil($(id), $('hero-showcase'), 'עריכת הפרויקט במצגת');
+  }
+  for (const [id, selector] of [['projects-grid','.project-card'], ['curated-grid','.curated-card'], ['interests-grid','.service-card'], ['faq-list','.faq-item']]) {
+    document.querySelectorAll(`#${id} ${selector} :is(a,img,.tech-tag,.project-desc,.faq-answer)`).forEach(el => viaPencil(el, el.closest(selector), 'עריכת תוכן הכרטיס'));
+  }
+  mark(document.querySelector('.mobile-sticky-bar'), 'עריכת סרגל מובייל', el => drawer(el, 'עריכת סרגל מובייל', [
+    visualField(() => cms().visibility, 'showMobileBar', 'הצגת סרגל מובייל', 'checkbox')
+  ]));
 }
 
 function mountLiveEditPencils() {
@@ -2681,11 +3022,13 @@ function mountLiveEditPencils() {
 
   attachLivePencil($("hero-primary-cta"), "כפתור ראשי", (el) => openLiveEditDrawer({
     el, title: "עריכת כפתור ראשי", type: "config",
-    fields: [{ label: "טקסט הכפתור", get: () => state.config.hero.primaryCta, set: (v) => state.config.hero.primaryCta = v }]
+    fields: [{ label: "טקסט הכפתור", get: () => state.config.hero.primaryCta, set: (v) => state.config.hero.primaryCta = v },
+      visualField(() => state.config.hero, 'primaryCtaUrl', 'יעד (HTTPS או #סקציה)', 'text', 'ltr')]
   }));
   attachLivePencil($("hero-secondary-cta"), "כפתור משני", (el) => openLiveEditDrawer({
     el, title: "עריכת כפתור משני", type: "config",
-    fields: [{ label: "טקסט הכפתור", get: () => state.config.hero.secondaryCta, set: (v) => state.config.hero.secondaryCta = v }]
+    fields: [{ label: "טקסט הכפתור", get: () => state.config.hero.secondaryCta, set: (v) => state.config.hero.secondaryCta = v },
+      visualField(() => state.config.hero, 'secondaryCtaUrl', 'יעד (HTTPS או #סקציה)', 'text', 'ltr')]
   }));
   attachLivePencil($("hero-quick-link"), "שורת יצירת קשר מהירה", (el) => openLiveEditDrawer({
     el, title: "עריכת שורת יצירת קשר", type: "config",
@@ -2723,6 +3066,7 @@ function mountLiveEditPencils() {
       { label: "הודעת שיתוף האתר", get: () => state.config.profile.shareText || "", set: (v) => state.config.profile.shareText = v }
     ]
   }));
+  mountVisualEditors();
 }
 
 function openTopNavLiveEdit(el) {
@@ -2919,12 +3263,14 @@ function openLiveEditDrawer(spec) {
   if (state.liveEditSession) closeLiveEditDrawer(true, { skipHistoryBack: true });
   document.querySelectorAll(".live-editing-active").forEach((x) => x.classList.remove("live-editing-active"));
   spec.el?.classList.add("live-editing-active");
-  spec.el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  spec.el?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
 
   state.liveEditSession = {
     spec,
     snapshotConfig: structuredClone(state.config),
-    snapshotProjects: structuredClone(state.projects)
+    snapshotProjects: structuredClone(state.projects),
+    cloudConfig: structuredClone(state.cloudRawConfig ?? null),
+    cloudProject: structuredClone(state.cloudProjects.find(p => String(p.id) === String(spec.project?.id)) ?? null)
   };
 
   $("live-edit-title").textContent = `✏️ ${spec.title}`;
@@ -2959,6 +3305,15 @@ function openLiveEditDrawer(spec) {
         } catch { showToast("❌ שגיאה בעיבוד התמונה", "error"); }
       };
       inputRefs[idx] = fileInp;
+    } else if (f.type === 'choice') {
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', f.label);
+      f.choices.forEach(([value, label]) => select.append(new Option(label, value)));
+      select.value = f.get();
+      select.onchange = () => { f.set(select.value); renderAllPublicSections(); };
+      group.textContent = f.label;
+      group.append(select);
+      inputRefs[idx] = select;
     } else if (f.type === "checkbox") {
       group.innerHTML = `<label class="studio-check-label"><input type="checkbox"> <span>${escapeHtml(f.label)}</span></label>`;
       const cb = group.querySelector('input[type="checkbox"]');
@@ -2994,6 +3349,8 @@ function openLiveEditDrawer(spec) {
       inp.oninput = () => { f.set(inp.value); renderAllPublicSections(); };
       inputRefs[idx] = inp;
     }
+    const input = group.querySelector('input:not([type=file]), textarea, select');
+    if (input && !input.hasAttribute('aria-label')) input.setAttribute('aria-label', f.label);
     host.appendChild(group);
   });
 
@@ -3021,17 +3378,27 @@ function openLiveEditDrawer(spec) {
     }
   } : null;
 
-  $("live-edit-save-btn").onclick = async () => {
+  $('live-edit-save-btn').onclick = async () => {
+    if (!state.isAdmin || !db || !navigator.onLine) { showToast('נדרש חיבור לניהול בענן.', 'error'); return; }
     const saveBtn = $("live-edit-save-btn");
     saveBtn.disabled = true; saveBtn.textContent = "שומר...";
     try {
       if (typeof spec.onSave === "function") {
         await spec.onSave();
-      } else if (spec.type === "project" && spec.project) {
-        const idx = state.projects.findIndex((p) => String(p.id) === String(spec.project.id));
-        await persistSingleProject(spec.project, idx >= 0 ? idx + 1 : 1);
       } else {
-        await setDoc(doc(db, "siteConfig", "main"), sanitizeConfigEmails(state.config));
+        const editing = state.liveEditSession;
+        const uid = state.user?.uid;
+        const project = spec.type === 'project' && spec.project;
+        const base = project ? editing.cloudProject : editing.cloudConfig;
+        const expected = project && base ? Object.fromEntries(Object.entries(base).filter(([key]) => key !== 'id')) : base;
+        const ref = project ? doc(db, 'projects', String(project.id)) : doc(db, 'siteConfig', 'main');
+        const data = project ? projectWriteData(project) : sanitizeConfigEmails(structuredClone(state.config));
+        await runTransaction(db, async tx => {
+          if (state.user?.uid !== uid || state.liveEditSession !== editing) throw new Error('העריכה או החשבון השתנו.');
+          const snap = await tx.get(ref);
+          if (!compareCloudValue(snap.exists() ? snap.data() : null, expected)) throw new Error('התוכן השתנה בחלון אחר. העתיקו את הטיוטה לפני רענון.');
+          if (project) tx.set(ref, data, { merge: true }); else tx.set(ref, data);
+        });
       }
       state.liveSessionDirty = true;
       state.liveEditSession = null;
@@ -3084,6 +3451,7 @@ function safeCloneArray(val, fallback) {
 function switchAdminTab(tabId) {
   document.querySelectorAll(".admin-tab-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.adminTab === tabId);
+    b.setAttribute("aria-pressed", String(b.dataset.adminTab === tabId));
   });
   document.querySelectorAll(".admin-panel").forEach((p) => {
     p.classList.toggle("active", p.id === tabId);
@@ -3100,6 +3468,7 @@ function markStudioDirty(dirty = true) {
 }
 
 function openAdminStudio() {
+  if ($('admin-studio-modal')?.classList.contains('open')) return;
   if (!state.isAdmin) { openModal("admin-login-modal"); return; }
   try {
     state.draftConfig = mergeSiteConfig(safeClone(state.config, {}));
@@ -3110,6 +3479,9 @@ function openAdminStudio() {
     state.draftConfig.faqs = safeCloneArray(state.draftConfig.faqs, DEFAULT_SITE_CONFIG.faqs);
     state.draftProjects = safeCloneArray(state.projects, DEFAULT_PROJECTS).sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
+    state.studioBaseConfig = structuredClone(state.cloudRawConfig ?? null);
+    state.studioBaseProjects = new Map(state.cloudProjects.map(p => [String(p.id), structuredClone(p)]));
+    state.studioAiDirty = false;
     markStudioDirty(false);
     populateProfileForm();
     populateAiSettingsUi();
@@ -3151,6 +3523,9 @@ function populateProfileForm() {
   bindDraftInput("ed-telegramUrl", () => p.telegramUrl, (v) => p.telegramUrl = v.trim());
   bindDraftInput("ed-extraSocialUrl", () => p.extraSocialUrl, (v) => p.extraSocialUrl = v.trim());
   bindDraftInput("ed-extraSocialLabel", () => p.extraSocialLabel, (v) => p.extraSocialLabel = v);
+  bindDraftInput("ed-linkedinUrl", () => p.linkedinUrl, (v) => p.linkedinUrl = v.trim());
+  bindDraftInput("ed-youtubeUrl", () => p.youtubeUrl, (v) => p.youtubeUrl = v.trim());
+  bindDraftInput("ed-metaDescription", () => p.metaDescription, (v) => p.metaDescription = v);
   bindDraftInput("ed-shareTitle", () => p.shareTitle, (v) => p.shareTitle = v);
   bindDraftInput("ed-shareText", () => p.shareText, (v) => p.shareText = v);
   bindDraftInput("ed-footerText", () => p.footerText, (v) => p.footerText = v);
@@ -3161,6 +3536,8 @@ function populateProfileForm() {
   bindDraftInput("ed-hero-description", () => h.description, (v) => h.description = v);
   bindDraftInput("ed-hero-primaryCta", () => h.primaryCta, (v) => h.primaryCta = v);
   bindDraftInput("ed-hero-secondaryCta", () => h.secondaryCta, (v) => h.secondaryCta = v);
+  bindDraftInput("ed-hero-primaryCtaUrl", () => h.primaryCtaUrl || "", (v) => h.primaryCtaUrl = v.trim());
+  bindDraftInput("ed-hero-secondaryCtaUrl", () => h.secondaryCtaUrl || "", (v) => h.secondaryCtaUrl = v.trim());
   bindDraftInput("ed-hero-quickPrompt", () => h.quickPrompt, (v) => h.quickPrompt = v);
   bindDraftInput("ed-hero-slideInterval", () => h.slideInterval ?? 5, (v) => h.slideInterval = Number(v) || 5);
 }
@@ -3186,8 +3563,7 @@ function renderAdminSectionsEditor() {
   });
 }
 
-async function persistSingleProject(proj, fallbackOrder = 1) {
-  if (!db || !state.isAdmin) return;
+function projectWriteData(proj, fallbackOrder = 1) {
   const imgs = getProjectImages(proj).filter((x) => x !== "./icon.svg");
   const payload = {
     title: (proj.title || "פרויקט").trim(),
@@ -3203,7 +3579,21 @@ async function persistSingleProject(proj, fallbackOrder = 1) {
     order: Number(proj.order ?? fallbackOrder),
     hidden: false
   };
-  await setDoc(doc(db, "projects", String(proj.id)), payload, { merge: true });
+  return payload;
+}
+
+async function persistSingleProject(proj, fallbackOrder = 1) {
+  if (!db || !state.isAdmin || !navigator.onLine) throw new Error('נדרש חיבור לניהול בענן.');
+  const uid = state.user?.uid;
+  const id = String(proj.id);
+  const update = projectWriteData(proj, fallbackOrder);
+  await setDoc(doc(db, 'projects', id), update, { merge: true });
+  if (state.user?.uid !== uid) return;
+  if (state.draftProjects?.includes(proj)) {
+    const prior = state.studioBaseProjects.get(id) || state.cloudProjects.find(p => p.id === id);
+    state.studioBaseProjects.set(id, { ...prior, ...update, id });
+  }
+  delete proj._dirty;
 }
 
 function renderAdminProjectsEditor() {
@@ -3260,7 +3650,7 @@ function renderAdminProjectsEditor() {
     imgs.forEach((src, imgIdx) => {
       const wrap = document.createElement("div");
       wrap.className = `admin-mini-thumb ${imgIdx === 0 ? "is-main" : ""}`;
-      wrap.innerHTML = `<img src="${escapeHtml(src)}" title="הגדר כצילום ראשי" onerror="this.src='./icon.svg'"><button type="button" title="הסר">✕</button>`;
+      wrap.innerHTML = `<img src="${escapeHtml(getResolvedImgSrc(src))}" title="הגדר כצילום ראשי" onerror="this.onerror=null;this.src='./icon.svg'"><button type="button" title="הסר">✕</button>`;
       wrap.querySelector("img").onclick = async () => {
         const reordered = [src, ...imgs.filter((_, i) => i !== imgIdx)];
         proj.image = reordered[0]; proj.images = reordered;
@@ -3658,6 +4048,18 @@ function renderAdminDesignEditor() {
     </div>
 
     <div class="editor-card">
+      <h4 style="margin:0 0 10px;">↕️ סדר הסקציות בדף</h4>
+      <p style="margin:0 0 12px;color:var(--text-muted);font-size:0.88rem;">הסדר משפיע על תצוגת הדף בלבד. קישורי התפריט העליון והתחתון ממשיכים להגיע לכל סקציה מכל מיקום.</p>
+      ${getSectionOrder(cms).map((id, i, arr) => `
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+          <strong style="flex:1;font-size:0.92rem;">${escapeHtml(cms.navLinks?.[id]?.label || id)}</strong>
+          <button type="button" class="btn btn-outline btn-xs" data-sec-move="${id}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="הזז למעלה">↑</button>
+          <button type="button" class="btn btn-outline btn-xs" data-sec-move="${id}" data-dir="1" ${i === arr.length - 1 ? "disabled" : ""} aria-label="הזז למטה">↓</button>
+        </div>`).join("")}
+      <button type="button" id="ed-reset-section-order-btn" class="btn btn-outline btn-xs" style="margin-top:4px;">↩️ אפס לסדר המקורי</button>
+    </div>
+
+    <div class="editor-card">
       <h4 style="margin:0 0 10px;">👁️ הצגה והסתרה של סקציות וכפתורים</h4>
       <div class="studio-check-grid">
         <label class="studio-check-label"><input type="checkbox" data-vis="showHeroShowcase" ${vis.showHeroShowcase !== false ? "checked" : ""}> 🖼️ מצגת פרויקטים בראש האתר</label>
@@ -3717,6 +4119,14 @@ function renderAdminDesignEditor() {
     </div>
 
     <div class="editor-card">
+      <h4 style="margin:0 0 10px;">✉️ נושאים לבחירה בטופס יצירת קשר</h4>
+      <div class="form-group" style="margin-bottom:0;">
+        <label>נושא אחד בכל שורה — מחליף את רשימת הנושאים באתר</label>
+        <textarea id="ed-contact-topics" rows="4">${escapeHtml((Array.isArray(cms.contactTopics) ? cms.contactTopics : []).join("\n"))}</textarea>
+      </div>
+    </div>
+
+    <div class="editor-card">
       <div class="editor-card-head" style="margin-bottom:0;">
         <span>🎯 טקסטים ותוויות שנערכו בלחיצה ישירה: <strong>${Object.keys(cms.textOverrides || {}).length}</strong></span>
         <button type="button" id="ed-clear-overrides-btn" class="btn btn-danger-soft btn-xs">↩️ אפס שינויי טקסט חופשי</button>
@@ -3753,6 +4163,7 @@ function renderAdminDesignEditor() {
       fontScale: Number($("ed-font-scale")?.value) || 100,
       customCss: $("ed-custom-css")?.value || ""
     };
+    cms.contactTopics = ($("ed-contact-topics")?.value || "").split("\n").map(t => t.trim()).filter(Boolean);
     cms.legal = {
       modalTitle: ($("ed-lg-title")?.value || "").trim(),
       acceptBtnText: ($("ed-lg-btn")?.value || "").trim(),
@@ -3771,6 +4182,26 @@ function renderAdminDesignEditor() {
     el.addEventListener("input", syncDesignDraft);
     el.addEventListener("change", syncDesignDraft);
   });
+
+  host.querySelectorAll("[data-sec-move]").forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.secMove;
+      const dir = Number(btn.dataset.dir);
+      const order = getSectionOrder(cms);
+      const i = order.indexOf(id);
+      const t = i + dir;
+      if (i < 0 || t < 0 || t >= order.length) return;
+      [order[i], order[t]] = [order[t], order[i]];
+      cms.sectionOrder = order;
+      markStudioDirty(true);
+      renderAdminDesignEditor();
+    };
+  });
+  $("ed-reset-section-order-btn").onclick = () => {
+    cms.sectionOrder = [];
+    markStudioDirty(true);
+    renderAdminDesignEditor();
+  };
 
   $("ed-upload-logo-btn").onclick = () => $("cms-brand-icon-input")?.click();
   $("ed-reset-logo-btn").onclick = () => { $("ed-brand-icon-url").value = "./icon.svg"; syncDesignDraft(); };
@@ -3795,14 +4226,6 @@ function renderAdminFirebaseEditor() {
   const cc = cms.customCode || { enabled: true, htmlTop: "", htmlBottom: "", js: "" };
   const fbCfg = getActiveFirebaseConfig();
   const projectId = fbCfg?.projectId || "mh-page";
-  const defaultAdmins = (ADMIN_EMAILS || []).join(", ");
-
-  const buildRules = (csv) => {
-    const list = String(csv || defaultAdmins).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-    const cond = list.map((e) => `        request.auth.token.email == "${e}"`).join(" ||\n");
-    return `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isAdmin() {\n      return request.auth != null && (\n${cond}\n      );\n    }\n    match /siteConfig/{docId} { allow read: if true; allow write: if isAdmin(); }\n    match /projects/{docId} { allow read: if true; allow write: if isAdmin(); }\n    match /messages/{docId} { allow create: if true; allow read, update, delete: if isAdmin(); }\n    match /adminSecrets/{docId} { allow read, write: if isAdmin(); }\n  }\n}`;
-  };
-
   host.innerHTML = `
     <div class="editor-card">
       <h4 style="margin:0 0 8px;">🔥 עורך מסמכי Firebase Firestore חי (עריכה ישירה בענן)</h4>
@@ -3827,7 +4250,7 @@ function renderAdminFirebaseEditor() {
     <div class="editor-card">
       <h4 style="margin:0 0 8px;">⚡ קוד חי בענן (HTML ו-JavaScript שנשמרים ב-Firebase)</h4>
       <p style="margin:0 0 10px;font-size:0.84rem;color:var(--text-muted);">
-        רץ חי אצל כל המבקרים בלי לגעת בקבצים. בחירום ניתן להיכנס עם <code>?safemode=1</code> בכתובת כדי לעקוף קוד מותאם.
+        ${TRUST_CMS_CODE ? 'הקוד מופעל לפי הגדרת הקובץ. מצב בטוח זמין עם <code>?safemode=1</code>.' : 'קטעי HTML, JavaScript ו-CSS חופשיים נשמרים אך אינם רצים בגרסה זו; צבעים ותוכן רגיל פועלים כרגיל.'}
       </p>
       <label class="studio-check-label" style="margin-bottom:10px;">
         <input type="checkbox" id="ed-cc-enabled" ${cc.enabled !== false ? "checked" : ""}> הפעל קוד HTML / JS מותאם
@@ -3844,29 +4267,13 @@ function renderAdminFirebaseEditor() {
         <label>JavaScript חי (מקבל <code>api</code> עם <code>state, renderAllPublicSections, showToast</code>)</label>
         <textarea id="ed-cc-js" rows="4" class="studio-code-area" style="min-height:100px;">${escapeHtml(cc.js || "")}</textarea>
       </div>
-      <button type="button" id="ed-cc-test-btn" class="btn btn-outline btn-xs">▶️ הרץ ובדוק JS עכשיו</button>
+      <button type="button" id="ed-cc-test-btn" class="btn btn-outline btn-xs" ${!TRUST_CMS_CODE || IS_SAFE_MODE ? "disabled" : ""}>▶️ הרץ ובדוק JS עכשיו</button>
     </div>
 
     <div class="editor-card">
-      <h4 style="margin:0 0 10px;">⚙️ הגדרות חיבור Firebase (<code>firebase-config.js</code>) וחוקי <code>firestore.rules</code></h4>
-      <div class="form-group">
-        <label>Firebase Config JSON (נשמר בדפדפן ודורס ברירת מחדל)</label>
-        <textarea id="ed-fb-cfg" rows="4" class="studio-code-area" style="min-height:105px;">${escapeHtml(JSON.stringify(fbCfg, null, 2))}</textarea>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-          <button type="button" id="ed-fb-cfg-save" class="btn btn-outline btn-xs">💾 שמור Config והתחבר מחדש</button>
-          <button type="button" id="ed-fb-cfg-reset" class="btn btn-outline btn-xs">↩️ אפס לברירת מחדל</button>
-        </div>
-      </div>
-      <div class="form-group">
-        <label>מיילים של מנהלים ל-<code>firestore.rules</code></label>
-        <input id="ed-rules-emails" dir="ltr" value="${escapeHtml(defaultAdmins)}">
-      </div>
-      <div class="form-group">
-        <label>קוד <code>firestore.rules</code> מוכן לפרסום ב-Firebase Console</label>
-        <textarea id="ed-rules-out" rows="6" class="studio-code-area" style="min-height:135px;">${escapeHtml(buildRules(defaultAdmins))}</textarea>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" id="ed-rules-copy" class="btn btn-outline btn-xs">📋 העתק Rules</button>
+      <h4 style="margin:0 0 10px;">חיבור Firebase והרשאות</h4>
+      <p>פרויקט: <code>${escapeHtml(projectId)}</code>. ההתחברות עם Google משתמשת בתצורת האתר הקיימת. לשינוי הפרויקט או חוקי הגישה, פעלו לפי מדריך ההתקנה שבחבילה.</p>
+      <div class="mh-cloud-actions">
         <a href="https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/firestore/rules" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs">🔗 פתח Rules ב-Firebase Console ↗</a>
         <a href="https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/firestore/data" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs">📂 פתח Firestore Data ↗</a>
       </div>
@@ -3887,9 +4294,11 @@ function renderAdminFirebaseEditor() {
     $(id)?.addEventListener("change", syncCustomCode);
   });
   $("ed-cc-test-btn").onclick = () => {
+    if (!TRUST_CMS_CODE || IS_SAFE_MODE) return;
     syncCustomCode();
-    state.config.cms = mergeCmsConfig(cms);
-    applyCmsCustomCode(true);
+    const published = state.config.cms;
+    try { state.config.cms = mergeCmsConfig(cms); applyCmsCustomCode(true); }
+    finally { state.config.cms = published; }
     showToast("▶️ הקוד הורץ לבדיקה — לחץ 'שמור ופרסם לענן' כדי לשמור", "success");
   };
 
@@ -3958,22 +4367,6 @@ function renderAdminFirebaseEditor() {
     showToast(`🗑️ ${col}/${id} נמחק מ-Firebase`, "success");
   };
 
-  $("ed-fb-cfg-save").onclick = () => {
-    try {
-      const p = JSON.parse($("ed-fb-cfg").value.trim());
-      if (!p.apiKey || !p.projectId) throw new Error("חסר apiKey או projectId");
-      localStorage.setItem("mh_page_firebase_cfg_v1", JSON.stringify(p));
-      showToast("✅ Config נשמר — מרענן...", "success");
-      setTimeout(() => location.reload(), 600);
-    } catch (err) { showToast(`❌ ${err.message}`, "error"); }
-  };
-  $("ed-fb-cfg-reset").onclick = () => {
-    localStorage.removeItem("mh_page_firebase_cfg_v1");
-    showToast("↩️ אופס לברירת המחדל — מרענן...");
-    setTimeout(() => location.reload(), 500);
-  };
-  $("ed-rules-emails").oninput = (e) => { $("ed-rules-out").value = buildRules(e.target.value); };
-  $("ed-rules-copy").onclick = () => navigator.clipboard.writeText($("ed-rules-out").value).then(() => showToast("📋 קוד firestore.rules הועתק!", "success")).catch(() => {});
   setTimeout(loadDoc, 60);
 }
 
@@ -4024,35 +4417,73 @@ function renderAdminJsonEditor() {
   };
 }
 
+function compareCloudValue(a, b) {
+  const stable = (value) => {
+    if (Array.isArray(value)) return value.map(stable);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])]));
+    return value;
+  };
+  return JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+}
+
 async function saveAllConfigToCloud() {
-  if (!db || !state.isAdmin || !state.draftConfig) return;
-  if (new Blob([JSON.stringify(state.draftConfig)]).size > 980000) {
-    showToast("⚠️ הגדרות האתר חורגות ממגבלת 1MB בענן (לרוב בגלל תמונת לוגו כבדה) — הקטן תמונה ונסה שוב.", "error");
+  if (!db || !state.isAdmin || !state.draftConfig || state.studioSaving) return;
+  if (!navigator.onLine) { showToast('אין חיבור. הטיוטה נשארה פתוחה.', 'error'); return; }
+  const cleanDraft = sanitizeConfigEmails(structuredClone(state.draftConfig));
+  if (new Blob([JSON.stringify(cleanDraft)]).size > 980000) {
+    showToast('הגדרות האתר חורגות ממגבלת הגודל בענן. הקטינו את התמונות.', 'error');
     return;
   }
-  const btn = $("save-all-config-btn");
-  btn.disabled = true; btn.textContent = "שומר לענן...";
-  setCloudStatus("syncing", "שומר שינויים...");
+  const btn = $('save-all-config-btn');
+  const modalBody = $('admin-studio-modal').querySelector('.modal-body');
+  const uid = state.user.uid;
+  const base = structuredClone(state.studioBaseConfig);
+  const configDirty = !compareCloudValue(cleanDraft, mergeSiteConfig(base || {}));
+  const pending = (state.draftProjects || []).filter(p => p._dirty).map(p => {
+    const { id, ...data } = state.studioBaseProjects.get(String(p.id)) || {};
+    return { ref: doc(db, 'projects', String(p.id)), id: String(p.id), base: id ? data : null, update: projectWriteData(p) };
+  });
+  if (!configDirty && !pending.length) { showToast('אין שינויי תוכן לפרסם. הגדרות AI נשמרות בלשונית AI.'); return; }
+  state.studioSaving = true;
+  modalBody.inert = true;
+  btn.disabled = true; btn.textContent = 'שומר לענן…';
+  setCloudStatus('syncing', 'שומר שינויים…');
   try {
-    const cleanDraft = sanitizeConfigEmails(state.draftConfig);
-    await setDoc(doc(db, "siteConfig", "main"), cleanDraft);
-    if ($("ai-provider-select")) await saveAiConfigToCloud(saveAiConfigFromUi(), true);
-    if (Array.isArray(state.draftProjects)) {
-      for (let i = 0; i < state.draftProjects.length; i++) {
-        const p = state.draftProjects[i];
-        if (!p.isAutoDetected || p._dirty) await persistSingleProject(p, i + 1);
-      }
+    const configRef = doc(db, 'siteConfig', 'main');
+    await runTransaction(db, async tx => {
+      if (state.user?.uid !== uid || !state.isAdmin) throw new Error('החשבון בניהול השתנה.');
+      const read = async (ref, expected) => {
+        const snap = await tx.get(ref);
+        if (!compareCloudValue(snap.exists() ? snap.data() : null, expected)) {
+          throw new Error('התוכן השתנה בחלון אחר. שמרו עותק של הטיוטה בלשונית גיבוי לפני פתיחה מחדש.');
+        }
+      };
+      if (configDirty) await read(configRef, base);
+      for (const item of pending) await read(item.ref, item.base);
+      if (configDirty) tx.set(configRef, cleanDraft);
+      for (const item of pending) tx.set(item.ref, item.update, { merge: true });
+    });
+    if (state.user?.uid !== uid) return;
+    if (configDirty) {
+      state.studioBaseConfig = structuredClone(cleanDraft);
+      state.config = mergeSiteConfig(cleanDraft);
     }
-    state.config = mergeSiteConfig(structuredClone(cleanDraft));
+    for (const item of pending) {
+      const p = state.draftProjects.find(p => String(p.id) === item.id);
+      if (p) delete p._dirty;
+      state.studioBaseProjects.set(item.id, { ...item.base, ...item.update, id: item.id });
+    }
     renderAllPublicSections();
     markStudioDirty(false);
-    setCloudStatus("online", "מסונכרן לענן ✓");
-    showToast("✅ כל השינויים נשמרו ופורסמו ב-MH-PAGE!", "success");
+    setCloudStatus('online', 'מסונכרן לענן ✓');
+    showToast('✅ השינויים פורסמו ב-MH-PAGE!', 'success');
   } catch (err) {
-    setCloudStatus("error", "שגיאת שמירה");
-    showToast(`❌ השמירה נכשלה: ${err.message}`, "error");
+    setCloudStatus('error', 'הטיוטה לא פורסמה');
+    showToast(`השמירה נכשלה: ${err.message}`, 'error');
   } finally {
-    btn.disabled = false; btn.textContent = "💾 שמור ופרסם שינויים לענן";
+    state.studioSaving = false;
+    modalBody.inert = false;
+    btn.disabled = false; btn.textContent = '💾 שמור ופרסם שינויים לענן';
   }
 }
 
@@ -4081,20 +4512,15 @@ async function seedDefaultDataToCloud() {
 // =========================================================================
 function initPwaAndServiceWorker() {
   if ("serviceWorker" in navigator) {
-    let refreshing = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (refreshing) return;
-      refreshing = true;
-      window.location.reload();
-    });
-    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
       .then((reg) => {
-        reg.update().catch(() => {});
-        document.addEventListener("visibilitychange", () => {
-          if (document.visibilityState === "visible") reg.update().catch(() => {});
-        });
+        const showUpdate = () => {
+          if (reg.waiting && navigator.serviceWorker.controller) $('pwa-update-status').hidden = false;
+        };
+        showUpdate();
+        reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', showUpdate));
       })
-      .catch(() => {});
+      .catch((err) => console.warn('Offline shell unavailable:', err));
   }
 
   const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
@@ -4145,11 +4571,14 @@ function initPwaAndServiceWorker() {
 function applyTheme(isDark) {
   document.body.classList.toggle("dark-mode", isDark);
   document.body.classList.toggle("light-mode", !isDark);
-  if ($("theme-toggle-btn")) $("theme-toggle-btn").textContent = isDark ? "☀️" : "🌙";
+  if ($('theme-toggle-btn')) {
+    $('theme-toggle-btn').textContent = isDark ? '☀️' : '🌙';
+    $('theme-toggle-btn').setAttribute('aria-label', isDark ? 'עבור לתצוגה בהירה' : 'עבור לתצוגה כהה');
+  }
 }
 
 function initTheme() {
-  const saved = localStorage.getItem(THEME_KEY);
+  const saved = storage.getItem(THEME_KEY);
   const isDark = saved ? saved === "dark" : true;
   applyTheme(isDark);
 
@@ -4157,7 +4586,7 @@ function initTheme() {
     $("theme-toggle-btn").onclick = () => {
       const nextDark = document.body.classList.contains("light-mode");
       applyTheme(nextDark);
-      localStorage.setItem(THEME_KEY, nextDark ? "dark" : "light");
+      storage.setItem(THEME_KEY, nextDark ? "dark" : "light");
     };
   }
 }
@@ -4170,22 +4599,23 @@ function initSmartScrollDock() {
   if (!dock || !upBtn || !downBtn) return;
 
   const updateDock = () => {
-    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    if (maxScroll < 260) { dock.classList.add("is-hidden"); return; }
-    dock.classList.remove("is-hidden");
-    const y = window.scrollY;
-    const showUp = y > 160;
-    const showDown = y < maxScroll - 160;
-    upBtn.hidden = !showUp;
-    downBtn.hidden = !showDown;
-    if (divider) divider.hidden = !(showUp && showDown);
+    const page = document.scrollingElement;
+    const max = Math.max(0, page.scrollHeight - page.clientHeight);
+    upBtn.hidden = page.scrollTop <= 2;
+    downBtn.hidden = max - page.scrollTop <= 2;
+    if (divider) divider.hidden = upBtn.hidden || downBtn.hidden;
+    dock.classList.toggle('is-hidden', upBtn.hidden && downBtn.hidden);
   };
-
-  upBtn.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
-  downBtn.onclick = () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
-  window.addEventListener("scroll", updateDock, { passive: true });
-  window.addEventListener("resize", updateDock, { passive: true });
-  setTimeout(updateDock, 250);
+  const jump = (target, atEnd) => {
+    $(target)?.focus({ preventScroll: true });
+    window.scrollTo({ top: atEnd ? document.scrollingElement.scrollHeight : 0, behavior: scrollBehavior() });
+  };
+  upBtn.onclick = () => jump('top', false);
+  downBtn.onclick = () => jump('site-footer', true);
+  window.addEventListener('scroll', updateDock, { passive: true });
+  window.addEventListener('resize', updateDock, { passive: true });
+  if ('ResizeObserver' in window) new ResizeObserver(updateDock).observe(document.body);
+  updateDock();
 }
 
 let legalModalChecked = false;
@@ -4193,19 +4623,62 @@ function maybeShowFirstVisitLegalNotice() {
   if (legalModalChecked) return;
   if (state.isAdmin) return;
   if (ensureCms().legal?.showPopupToGuests === false) return;
-  if (localStorage.getItem(ADMIN_KNOWN_KEY) === "1") return;
-  if (localStorage.getItem(LEGAL_ACK_KEY) === "1") return;
+  if (storage.getItem(ADMIN_KNOWN_KEY) === "1") return;
+  if (storage.getItem(LEGAL_ACK_KEY) === "1") return;
   if (window.location.hash === "#admin") return;
   legalModalChecked = true;
   openModal("legal-notice-modal", { skipHistory: true });
 }
 
+function downloadBackupJson(payload) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `mh-page-content-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+async function snapshotPublishedWebsite(ctx) {
+  if (!state.isAdmin) throw new Error('אין הרשאת ניהול.');
+  const [raw, projects] = await Promise.all([ctx.getDocFromServer(doc(db, 'siteConfig', 'main')), getDocsFromServer(collection(db, 'projects'))]);
+  ctx.guard();
+  if (!state.isAdmin) throw new Error('אין הרשאת ניהול.');
+  const cfg = mergeSiteConfig(raw.exists() ? raw.data() : {});
+  // Only the public CMS collections. Never read the inbox or AI credentials here.
+  // Back up dormant CMS fields as content; the site's normal safe mode still applies.
+  const rows = new Map(DEFAULT_PROJECTS.map((p, i) => [String(p.id), { ...projectWriteData(p, i + 1), id: String(p.id) }]));
+  for (const snap of projects.docs) {
+    const p = snap.data();
+    rows.set(snap.id, { ...projectWriteData(p), id: snap.id, hidden: p.hidden === true });
+  }
+  if (rows.size > 450) throw new Error('יותר מ־450 פרויקטים בעותק. השתמשו בייצוא JSON המקומי.');
+  return { version: 3, exportedAt: new Date().toISOString(), config: cfg, projects: [...rows.values()].filter(p => !p.hidden), hiddenProjects: [...rows.values()].filter(p => p.hidden) };
+}
+
 function setupEventListeners() {
   initSmartScrollDock();
+  backupUi = initCloudBackup({
+    user: () => state.user,
+    isAdmin: () => state.isAdmin,
+    firebase: () => compareCloudValue(firebaseConfig, DEFAULT_FIREBASE_CONFIG) ? ({ db, doc, getDocFromServer, runTransaction, serverTimestamp, Bytes, setDoc }) : null,
+    siteSnapshot: snapshotPublishedWebsite,
+    download: downloadBackupJson,
+    applyTheme: theme => { storage.setItem(THEME_KEY, theme); applyTheme(theme === 'dark'); }
+  });
+  const openBackup = () => {
+    openModal('cloud-backup-modal');
+    if (!compareCloudValue(firebaseConfig, DEFAULT_FIREBASE_CONFIG)) {
+      $('mh-cloud-status').textContent = 'הדפדפן משתמש בהגדרת Firebase ישנה. הגיבוי החדש מושבת עד לעדכון מסודר של קובץ התצורה לפי המדריך.';
+      $('mh-cloud-sign-in').disabled = true;
+    }
+  };
+  $('mh-cloud-open').onclick = openBackup;
+  $('mh-cloud-from-studio').onclick = openBackup;
+  $('mh-cloud-sign-in').onclick = () => handleGoogleAdminLogin(true);
+  $('mh-cloud-sign-out').onclick = () => $('admin-logout-btn').onclick();
 
   if ($("legal-accept-btn")) {
     $("legal-accept-btn").onclick = () => {
-      localStorage.setItem(LEGAL_ACK_KEY, "1");
+      storage.setItem(LEGAL_ACK_KEY, "1");
       closeModal("legal-notice-modal", { skipHistoryBack: true });
     };
   }
@@ -4215,6 +4688,16 @@ function setupEventListeners() {
       openModal("admin-login-modal");
     };
   }
+  if ('ResizeObserver' in window) {
+    const header = $('site-header');
+    const admin = $('admin-bar');
+    const mobile = document.querySelector('.mobile-sticky-bar');
+    const observer = new ResizeObserver(() => {
+      document.documentElement.style.setProperty('--page-header-offset', `${header.offsetHeight + admin.offsetHeight + 8}px`);
+      document.documentElement.style.setProperty('--mobile-actions-inset', `${mobile.offsetHeight}px`);
+    });
+    [header, admin, mobile].forEach(el => observer.observe(el));
+  }
   window.addEventListener("scroll", () => {
     $("site-header")?.classList.toggle("scrolled", window.scrollY > 12);
   }, { passive: true });
@@ -4222,32 +4705,54 @@ function setupEventListeners() {
   const toggle = $("menu-toggle");
   const nav = $("main-nav");
   if (toggle && nav) {
-    toggle.onclick = () => {
-      const open = nav.classList.toggle("open");
-      toggle.setAttribute("aria-expanded", String(open));
+    const closeNav = () => {
+      nav.classList.remove('open');
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.setAttribute('aria-label', 'פתח תפריט');
     };
-    nav.querySelectorAll("a").forEach((a) => {
-      a.onclick = () => { nav.classList.remove("open"); toggle.setAttribute("aria-expanded", "false"); };
+    toggle.onclick = () => {
+      if (nav.classList.contains('open')) { closeNav(); toggle.focus(); return; }
+      nav.classList.add('open');
+      toggle.setAttribute('aria-expanded', 'true');
+      toggle.setAttribute('aria-label', 'סגור תפריט');
+      [...nav.querySelectorAll('a')].find(a => a.getClientRects().length)?.focus();
+    };
+    nav.addEventListener('click', e => { if (e.target.closest('a')) closeNav(); });
+    document.addEventListener('pointerdown', e => {
+      if (!nav.contains(e.target) && !toggle.contains(e.target)) closeNav();
     });
+    matchMedia('(max-width: 1080px)').addEventListener?.('change', closeNav);
   }
 
   // Hero Showcase
   if ($("hero-prev-btn")) $("hero-prev-btn").onclick = (e) => { e.stopPropagation(); renderHeroSlide(state.heroSlideIndex - 1); restartHeroAutoplay(); };
   if ($("hero-next-btn")) $("hero-next-btn").onclick = (e) => { e.stopPropagation(); renderHeroSlide(state.heroSlideIndex + 1); restartHeroAutoplay(); };
-  if ($("hero-featured-img")) {
-    $("hero-featured-img").onclick = (e) => {
+  reducedMotion.addEventListener?.('change', restartHeroAutoplay);
+  $('hero-autoplay-btn').onclick = () => {
+    state.heroAutoplayStopped = !state.heroAutoplayStopped;
+    restartHeroAutoplay();
+  };
+  if ($('hero-image-button')) {
+    $('hero-image-button').onclick = (e) => {
       e.preventDefault(); e.stopPropagation();
       openLightboxWithList(state.heroSlides, state.heroSlideIndex);
     };
   }
   if ($("hero-showcase")) {
+    $('hero-showcase').addEventListener('focusin', (event) => {
+      if (event.target === $('hero-autoplay-btn')) return;
+      state.heroAutoplayStopped = true;
+      restartHeroAutoplay();
+    });
     $("hero-showcase").addEventListener("mouseenter", () => { state.heroPaused = true; });
     $("hero-showcase").addEventListener("mouseleave", () => { state.heroPaused = false; });
-    let swipeStartX = 0;
-    $("hero-showcase").addEventListener("touchstart", (e) => { swipeStartX = e.touches[0].clientX; }, { passive: true });
+    let swipeOrigin;
+    $('hero-showcase').addEventListener('touchstart', (e) => { swipeOrigin = e.touches[0]; }, { passive: true });
     $("hero-showcase").addEventListener("touchend", (e) => {
-      const dx = e.changedTouches[0].clientX - swipeStartX;
-      if (Math.abs(dx) > 45) { renderHeroSlide(state.heroSlideIndex + (dx > 0 ? -1 : 1)); restartHeroAutoplay(); }
+      if (!swipeOrigin) return;
+      const dx = e.changedTouches[0].clientX - swipeOrigin.clientX;
+      const dy = e.changedTouches[0].clientY - swipeOrigin.clientY;
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) { renderHeroSlide(state.heroSlideIndex + (dx > 0 ? -1 : 1)); restartHeroAutoplay(); }
     }, { passive: true });
   }
 
@@ -4278,26 +4783,33 @@ function setupEventListeners() {
     showLightboxSlide();
   };
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      if ($("cms-ctx-backdrop") && !$("cms-ctx-backdrop").hidden) { closeCmsContextMenu(); return; }
-      closeLightbox();
-      if ($("admin-studio-modal")?.classList.contains("open")) {
-        if (state.studioHasUnsaved && !confirm("לצאת מהסטודיו ללא שמירה?")) return;
-        markStudioDirty(false);
-        applyCmsTheme(ensureCms().theme || {});
+  document.addEventListener('keydown', (e) => {
+    const dialog = activeDialog();
+    if (e.key === 'Tab' && dialog) {
+      const targets = dialogTabStops(dialog);
+      if (!targets.length) { e.preventDefault(); dialog.focus(); return; }
+      const pos = targets.indexOf(document.activeElement);
+      if (pos < 0 || (!e.shiftKey && pos === targets.length - 1) || (e.shiftKey && pos === 0)) {
+        e.preventDefault();
+        targets[e.shiftKey ? targets.length - 1 : 0].focus();
       }
-      ["admin-login-modal", "admin-studio-modal", "pwa-install-modal", "share-modal"].forEach((id) => closeModal(id));
-      if (!$("live-edit-drawer")?.hidden) closeLiveEditDrawer(true);
     }
-    if ($("lightbox")?.classList.contains("open")) {
-      if (e.key === "ArrowRight") $("lightbox-prev")?.click();
-      if (e.key === "ArrowLeft") $("lightbox-next")?.click();
+    if (e.key === 'Escape') {
+      if (!$('cms-ctx-backdrop')?.hidden) closeCmsContextMenu();
+      else if (dialog?.id === 'legal-notice-modal') return;
+      else if (dialog?.id === 'lightbox') closeLightbox();
+      else if (dialog) closeModal(dialog.id);
+      else if (!$('live-edit-drawer')?.hidden) closeLiveEditDrawer(true);
+      else if (nav?.classList.contains('open')) toggle?.click();
+    }
+    if (dialog?.id === 'lightbox') {
+      if (e.key === 'ArrowRight') $('lightbox-prev')?.click();
+      if (e.key === 'ArrowLeft') $('lightbox-next')?.click();
     }
   });
 
   document.querySelectorAll("[data-close-modal]").forEach((btn) => { btn.onclick = () => closeModal(btn.dataset.closeModal); });
-  ["share-modal", "pwa-install-modal", "admin-login-modal"].forEach((id) => {
+  ["share-modal", "pwa-install-modal", "admin-login-modal", "cloud-backup-modal"].forEach((id) => {
     const modal = $(id);
     if (modal) modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(id); });
   });
@@ -4330,11 +4842,7 @@ function setupEventListeners() {
     showToast(state.clickTextEditEnabled ? "🎯 עריכת טקסט בלחיצה פעילה" : "🎯 עריכת טקסט בלחיצה כובתה");
   };
   if ($("discard-studio-btn")) $("discard-studio-btn").onclick = () => {
-    if (state.studioHasUnsaved && !confirm("לצאת ללא שמירה ולבטל את השינויים שביצעת בסטודיו?")) return;
-    markStudioDirty(false);
-    applyCmsTheme(ensureCms().theme || {});
-    closeModal("admin-studio-modal");
-    showToast("↩️ יצאת מהסטודיו ללא שמירה");
+    if (closeModal('admin-studio-modal')) showToast('↩️ יצאת מהסטודיו');
   };
   if ($("cms-brand-icon-input")) $("cms-brand-icon-input").onchange = async (e) => {
     const file = e.target.files?.[0];
@@ -4362,14 +4870,15 @@ function setupEventListeners() {
   };
   initUniversalObjectEditor();
 
-  if ($("google-admin-login-btn")) $("google-admin-login-btn").onclick = handleGoogleAdminLogin;
+  if ($("google-admin-login-btn")) $("google-admin-login-btn").onclick = () => handleGoogleAdminLogin();
   if ($("admin-logout-btn")) {
     $("admin-logout-btn").onclick = async () => {
-      localStorage.removeItem(AI_CFG_KEY);
-      populateAiSettingsUi();
-      if (auth) await signOut(auth);
-      closeModal("admin-studio-modal");
-      showToast("התנתקת והמפתחות נוקו מהמכשיר");
+      if ((state.liveEditSession || state.studioHasUnsaved) && !confirm('לצאת ולבטל את העריכה שלא פורסמה?')) return;
+      if (!auth) return;
+      try {
+        await signOut(auth);
+        showToast('התנתקת. הגדרות הניהול נוקו מהחלון.');
+      } catch { showToast('הניתוק נכשל. נסו שוב.', 'error'); }
     };
   }
 
@@ -4381,6 +4890,7 @@ function setupEventListeners() {
     const onStudioInput = (e) => {
       const t = e.target;
       if (!t || !t.matches("input, textarea, select")) return;
+      if (t.id === 'ai-provider-select' || t.id?.startsWith('ai-key-')) { state.studioAiDirty = true; return; }
       if (t.id === "fb-doc-sel" || t.id === "fb-doc-area" || t.id?.startsWith("ai-sandbox-")) return;
       markStudioDirty(true);
     };
@@ -4446,17 +4956,27 @@ function setupEventListeners() {
   if ($("seed-default-cloud-btn")) $("seed-default-cloud-btn").onclick = seedDefaultDataToCloud;
 
   // AI settings & sandbox
+  $('ai-load-legacy-btn').onclick = () => {
+    if (!state.isAdmin || firebaseConfig.projectId !== DEFAULT_FIREBASE_CONFIG.projectId) return;
+    if (!confirm('לטעון את המפתחות הישנים לטופס בלבד? ודאו שהם שייכים לחשבון הזה.')) return;
+    try {
+      state.adminAiConfig = JSON.parse(storage.getItem(AI_CFG_KEY) || '{}');
+      state.studioAiDirty = true;
+      populateAiSettingsUi();
+      showToast('המפתחות נטענו לטופס. הם לא נשלחו לענן.');
+    } catch { showToast('לא ניתן היה לקרוא את ההגדרות הישנות.', 'error'); }
+  };
   if ($("ai-save-keys-btn")) {
     $("ai-save-keys-btn").onclick = async () => {
       const btn = $("ai-save-keys-btn"); btn.disabled = true;
-      try { await saveAiConfigToCloud(saveAiConfigFromUi()); }
+      try { if (await saveAiConfigToCloud(saveAiConfigFromUi())) { state.studioAiDirty = false; storage.removeItem(AI_CFG_KEY); $('ai-load-legacy-btn').hidden = true; } }
       catch (err) { showToast(`❌ השמירה נכשלה (וודא שעדכנת את חוקי Firestore): ${err.message}`, "error"); }
       finally { btn.disabled = false; }
     };
   }
   if ($("ai-test-btn")) {
     $("ai-test-btn").onclick = async () => {
-      saveAiConfigToCloud(saveAiConfigFromUi(), true).catch(() => {});
+      saveAiConfigFromUi();
       const status = $("ai-test-status");
       status.textContent = "⏳ בודק חיבור..."; status.style.color = "var(--text-muted)";
       try {
@@ -4513,24 +5033,22 @@ function setupEventListeners() {
   // Backup Export / Import (כולל מפתחות API)
   if ($("export-backup-btn")) {
     $("export-backup-btn").onclick = () => {
-      if ($("admin-studio-modal")?.classList.contains("open")) saveAiConfigFromUi();
+      if (!state.isAdmin) return;
       const payload = {
-        version: 2,
+        version: 3,
         exportedAt: new Date().toISOString(),
         config: state.draftConfig || state.config,
-        projects: state.projects,
-        cloudProjects: state.cloudProjects,
-        messages: state.messages,
-        aiConfig: getAiConfig(),
-        theme: localStorage.getItem(THEME_KEY) || "dark"
+        projects: (state.draftProjects || state.projects).map(({ _dirty, ...item }) => item),
+        hiddenProjects: state.cloudProjects.filter(p => p.hidden),
+        theme: storage.getItem(THEME_KEY) || 'dark'
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `mh-page-full-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `mh-page-content-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(a.href);
-      showToast("📤 גיבוי מלא (כולל מפתחות API) ירד למכשיר", "success");
+      showToast('גיבוי תוכן ירד למכשיר, ללא מפתחות AI או הודעות.', 'success');
     };
   }
   if ($("import-backup-file")) {
@@ -4539,26 +5057,25 @@ function setupEventListeners() {
       if (!file || !db || !state.isAdmin) return;
       try {
         const parsed = JSON.parse(await file.text());
-        if (!parsed.config || !Array.isArray(parsed.projects)) throw new Error("פורמט קובץ לא תקין");
+        if (!parsed.config || typeof parsed.config !== 'object' || Array.isArray(parsed.config) || !Array.isArray(parsed.projects)) throw new Error('פורמט קובץ לא תקין');
+        if (!navigator.onLine) throw new Error('אין חיבור לענן.');
+        const list = parsed.version === 3 ? [...parsed.projects, ...(Array.isArray(parsed.hiddenProjects) ? parsed.hiddenProjects : [])] :
+          Array.isArray(parsed.cloudProjects) && parsed.cloudProjects.length ? parsed.cloudProjects : parsed.projects;
+        if (list.length > 450 || list.some(p => !p || typeof p !== 'object' || (p.id && (typeof p.id !== 'string' || p.id.includes('/'))))) throw new Error('רשימת פרויקטים לא תקינה או גדולה מדי.');
+        if (!confirm(`לפרסם את ההגדרות ולעדכן ${list.length} פרויקטים מהגיבוי? הודעות ומפתחות AI לא ייובאו.`)) return;
         const batch = writeBatch(db);
-        batch.set(doc(db, "siteConfig", "main"), parsed.config);
-        const list = Array.isArray(parsed.cloudProjects) && parsed.cloudProjects.length ? parsed.cloudProjects : parsed.projects;
+        batch.set(doc(db, 'siteConfig', 'main'), sanitizeConfigEmails(parsed.config));
         list.forEach((p, idx) => {
           const { id, isAutoDetected, _dirty, ...rest } = p;
           batch.set(doc(db, "projects", id || `proj-${Date.now()}-${idx}`), { ...rest, order: rest.order ?? idx + 1, hidden: Boolean(rest.hidden) });
         });
         await batch.commit();
-        if (parsed.aiConfig && typeof parsed.aiConfig === "object") {
-          localStorage.setItem(AI_CFG_KEY, JSON.stringify(parsed.aiConfig));
-          populateAiSettingsUi();
-          await saveAiConfigToCloud(parsed.aiConfig, true);
-        }
         if (parsed.theme === "dark" || parsed.theme === "light") {
-          localStorage.setItem(THEME_KEY, parsed.theme);
+          storage.setItem(THEME_KEY, parsed.theme);
           applyTheme(parsed.theme === "dark");
         }
         showToast("✅ הגיבוי שוחזר ופורסם לענן בהצלחה!", "success");
-        closeModal("admin-studio-modal");
+        closeModal("admin-studio-modal", { force: true });
       } catch (err) { showToast(`❌ הייבוא נכשל: ${err.message}`, "error"); }
       finally { e.target.value = ""; }
     };
@@ -4572,7 +5089,7 @@ function setupEventListeners() {
     const contact = ($("msg-contact")?.value || "").trim();
     const topic = $("msg-topic")?.value || "כללי";
     const details = ($("msg-details")?.value || "").trim();
-    if (name.length < 2 || details.length < 2) {
+    if (name.length < 2 || details.length < 2 || name.length > 120 || contact.length > 250 || details.length > 5000) {
       statusEl.textContent = "נא למלא שם והודעה.";
       statusEl.className = "form-status error";
       return null;
@@ -4597,34 +5114,35 @@ function setupEventListeners() {
       const vals = getMsgValues();
       if (!vals) return;
       const p = state.config.profile || DEFAULT_SITE_CONFIG.profile;
-      const btn = $("send-msg-btn");
+      const btn = $('send-msg-btn');
+      if (btn.disabled) return;
+      const fail = message => { statusEl.textContent = message; statusEl.className = 'form-status error'; };
+      if (!navigator.onLine) { fail('אין חיבור לרשת. ההודעה לא נשלחה. אפשר להכין מייל עם התוכן שהקלדתם.'); return; }
       btn.disabled = true;
-      statusEl.textContent = "שולח הודעה..."; statusEl.className = "form-status";
+      statusEl.textContent = 'שולח הודעה…'; statusEl.className = 'form-status';
+      let waiting;
       try {
-        let sent = false;
-        if (db && isFirebaseConfigured()) {
-          await setDoc(doc(db, "messages", `msg-${Date.now()}`), {
-            ...vals, status: "new", createdAt: new Date().toISOString()
-          });
-          sent = true;
-        }
-        if (p.formspreeEndpoint && p.formspreeEndpoint.startsWith("https://")) {
-          await fetch(p.formspreeEndpoint, {
-            method: "POST",
-            headers: { Accept: "application/json", "Content-Type": "application/json" },
+        const firebaseReady = db || await Promise.race([startCloud(), new Promise(resolve => setTimeout(() => resolve(false), 4000))]);
+        if (firebaseReady && db) {
+          waiting = setTimeout(() => { statusEl.textContent = 'השליחה עדיין ממתינה לאישור מהשרת. אל תשלחו שוב אם אין צורך.'; }, 12000);
+          await setDoc(doc(collection(db, 'messages')), { ...vals, status: 'new', createdAt: new Date().toISOString() });
+        } else if (String(p.formspreeEndpoint || '').startsWith('https://')) {
+          const response = await fetch(p.formspreeEndpoint, {
+            method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
             body: JSON.stringify(vals)
           });
-          sent = true;
+          if (!response.ok) throw new Error('Remote form rejected the request');
+        } else {
+          fail('הטופס לא מחובר כרגע. אפשר ללחוץ על ״פתח במייל״ בלי לאבד את הטקסט.');
+          return;
         }
-        if (sent) {
-          statusEl.textContent = "✅ ההודעה נשלחה בהצלחה! תודה שכתבת.";
-          statusEl.className = "form-status success";
-          form.reset();
-        }
+        statusEl.textContent = '✅ ההודעה נשלחה. תודה שכתבתם!';
+        statusEl.className = 'form-status success';
+        const current = Object.fromEntries(Object.keys(vals).map(key => [key, ($(`msg-${key}`)?.value || '').trim()]));
+        if (compareCloudValue(current, vals)) form.reset();
       } catch {
-        statusEl.textContent = "אירעה שגיאה בשליחה — ניתן ללחוץ על 'פתח במייל'.";
-        statusEl.className = "form-status error";
-      } finally { btn.disabled = false; }
+        fail('לא התקבל אישור לשליחה. הטקסט נשאר בטופס; אפשר לפתוח במייל.');
+      } finally { clearTimeout(waiting); btn.disabled = false; }
     };
   }
 
@@ -4634,6 +5152,11 @@ function setupEventListeners() {
 // =========================================================================
 // Boot
 // =========================================================================
+function publicCacheKey(key) {
+  // Keep the original keys for the original Firebase project (upgrade in place).
+  return firebaseConfig.projectId === DEFAULT_FIREBASE_CONFIG.projectId ? key : `${firebaseConfig.projectId}:${key}`;
+}
+
 async function boot() {
   initTheme();
   initPwaAndServiceWorker();
@@ -4641,8 +5164,8 @@ async function boot() {
   setupEventListeners();
 
   const [cachedCfg, cachedCloud, cachedAuto] = await Promise.all([
-    fastCache.get("config"),
-    fastCache.get("cloudProjects"),
+    fastCache.get(publicCacheKey("config")),
+    fastCache.get(publicCacheKey("cloudProjects")),
     fastCache.get("autoNumberedImages")
   ]);
   if (cachedCfg) state.config = mergeSiteConfig(cachedCfg);
@@ -4651,9 +5174,11 @@ async function boot() {
 
   renderAllPublicSections();
   rebuildMergedProjects();
-  initFirebase();
+  startCloud();
+  window.addEventListener('online', () => startCloud());
+  window.addEventListener('offline', () => setCloudStatus('offline', 'אין חיבור לרשת'));
 
-  if (!isFirebaseConfigured()) {
+  if (!isFirebaseConfigured() || !navigator.onLine) {
     maybeShowFirstVisitLegalNotice();
   } else {
     setTimeout(() => {
@@ -4661,7 +5186,7 @@ async function boot() {
     }, 1800);
   }
 
-  discoverNumberedImages().then(() => rebuildMergedProjects());
+  if (navigator.onLine) discoverNumberedImages().then(() => rebuildMergedProjects());
 }
 
 if (document.readyState === "loading") {

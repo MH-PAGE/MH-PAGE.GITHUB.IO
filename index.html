@@ -14,13 +14,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 
   <!-- Open Graph / WhatsApp Preview -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="MH-PAGE | מאיר חדד – אפליקציות, פרויקטים ועולמות תוכן">
   <meta property="og:description" content="כל האפליקציות, האתרים, הכלים והדברים המעניינים של מאיר חדד במקום אחד.">
-  <meta property="og:image" content="./icon.svg">
+  <meta property="og:image" content="./icon-512.png">
   <meta property="og:locale" content="he_IL">
 
   <!-- Fast Preconnects (Fonts + Firebase) -->
@@ -28,9 +28,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js">
-  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js">
-  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js">
 
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
@@ -53,9 +50,9 @@
   <div id="admin-bar" class="admin-bar" hidden>
     <div class="container admin-bar-inner">
       <div class="admin-status-group">
-        <span class="sync-dot online" id="cloud-sync-dot"></span>
+        <span class="sync-dot offline" id="cloud-sync-dot" aria-hidden="true"></span>
         <strong id="admin-user-label">מצב ניהול</strong>
-        <span id="cloud-sync-label" style="opacity:0.85;font-size:0.84rem;">מסונכרן לענן ✓</span>
+        <span id="cloud-sync-label" style="opacity:0.85;font-size:0.84rem;">בודק חיבור לענן…</span>
       </div>
       <div class="admin-bar-actions">
         <button type="button" id="toggle-live-edit-btn" class="btn btn-outline-light btn-xs">🪄 מצב עריכה חי בדף</button>
@@ -110,11 +107,11 @@
     </div>
   </header>
 
-  <main id="main-content">
+  <main id="main-content" tabindex="-1">
     <div id="cms-custom-html-top" hidden></div>
 
     <!-- Hero -->
-    <section class="hero" id="top">
+    <section class="hero" id="top" tabindex="-1">
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="hero-top-badges">
@@ -149,7 +146,7 @@
 
         <div class="hero-media">
           <div class="hero-card hero-showcase" id="hero-showcase">
-            <img id="hero-featured-img" src="./icon.svg" alt="פרויקטים נבחרים ב-MH-PAGE" loading="eager">
+            <button type="button" id="hero-image-button" aria-label="הגדל תמונת פרויקט"><img id="hero-featured-img" src="./icon.svg" alt="" loading="eager"></button>
             <span class="hero-slide-badge" id="hero-slide-cat">פרויקט נבחר</span>
             <button type="button" class="hero-slide-nav hero-slide-prev" id="hero-prev-btn" aria-label="פרויקט קודם">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
@@ -160,12 +157,13 @@
             <div class="hero-card-caption">
               <div class="hero-slide-meta">
                 <span id="hero-slide-status"></span>
-                <span id="hero-slide-counter"></span>
+                <span id="hero-slide-counter" dir="ltr"></span>
               </div>
               <strong id="hero-featured-caption">פרויקטים ואפליקציות</strong>
               <p id="hero-slide-desc"></p>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                <div class="hero-dots" id="hero-dots" aria-label="בחירת פרויקט"></div>
+                <div class="hero-carousel-controls"><div class="hero-dots" id="hero-dots" role="group" aria-label="בחירת פרויקט"></div>
+                  <button type="button" id="hero-autoplay-btn" class="hero-autoplay-btn" hidden>השהה מצגת</button></div>
                 <a id="hero-slide-open-btn" href="#projects" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs" hidden>🚀 פתח קישור</a>
               </div>
             </div>
@@ -189,7 +187,7 @@
           <h2>פרויקטים שבניתי</h2>
           <p>גישה ישירה לכל האפליקציות, האתרים וכלי האוטומציה — לחצו לפתיחה מיידית או להגדלת צילום המסך.</p>
         </div>
-        <div class="filter-bar" id="project-filters" role="tablist" aria-label="סינון פרויקטים לפי קטגוריה"></div>
+        <div class="filter-bar" id="project-filters" role="group" aria-label="סינון פרויקטים לפי קטגוריה"></div>
         <div class="projects-grid" id="projects-grid"></div>
       </div>
     </section>
@@ -214,7 +212,7 @@
           <h2>דברים מעניינים, כלים והמלצות</h2>
           <p>אוסף מתעדכן של אתרים שימושיים, תגליות טכנולוגיות, ציוד, מדיה והמלצות אישיות.</p>
         </div>
-        <div class="filter-bar" id="curated-filters" role="tablist" aria-label="סינון המלצות לפי קטגוריה"></div>
+        <div class="filter-bar" id="curated-filters" role="group" aria-label="סינון המלצות לפי קטגוריה"></div>
         <div class="testimonials-grid" id="curated-grid"></div>
       </div>
     </section>
@@ -296,11 +294,11 @@
               <div class="form-row">
                 <div class="form-group">
                   <label for="msg-name">שם *</label>
-                  <input type="text" id="msg-name" required placeholder="איך קוראים לך?">
+                  <input type="text" id="msg-name" required minlength="2" maxlength="120" autocomplete="name" placeholder="איך קוראים לך?">
                 </div>
                 <div class="form-group">
                   <label for="msg-contact">מייל / טלגרם / טלפון לחזרה</label>
-                  <input type="text" id="msg-contact" placeholder="אופציונלי" dir="ltr">
+                  <input type="text" id="msg-contact" maxlength="250" placeholder="אופציונלי" dir="ltr">
                 </div>
               </div>
               <div class="form-group">
@@ -314,7 +312,7 @@
               </div>
               <div class="form-group">
                 <label for="msg-details">הודעה *</label>
-                <textarea id="msg-details" rows="4" required placeholder="כתבו כאן מה שבא לכם לשתף..."></textarea>
+                <textarea id="msg-details" rows="4" required minlength="2" maxlength="5000" placeholder="כתבו כאן מה שבא לכם לשתף..."></textarea>
               </div>
               <div class="form-actions">
                 <button type="submit" id="send-msg-btn" class="btn btn-primary">📩 שלח הודעה</button>
@@ -330,8 +328,10 @@
     <div id="cms-custom-html-bottom" hidden></div>
   </main>
 
+  <p id="pwa-update-status" class="pwa-update-status container" role="status" hidden>עדכון מוכן. כדי להשתמש בגרסה החדשה, סגרו את כל הלשוניות והחלונות של MH-PAGE ופתחו מחדש.</p>
+
   <!-- Footer -->
-  <footer class="site-footer">
+  <footer class="site-footer" id="site-footer" tabindex="-1">
     <div class="container footer-inner">
       <div>
         <strong id="footer-brand" style="color:#fff">MH-PAGE • מאיר חדד</strong>
@@ -344,18 +344,19 @@
         <a href="#curated">מעניין</a>
         <a href="#contact">קשר</a>
         <button type="button" id="footer-share-btn" class="admin-trigger-btn">📤 שתף</button>
+        <button type="button" id="mh-cloud-open" class="admin-trigger-btn">☁️ גיבוי בענן</button>
         <button type="button" id="open-admin-entry-btn" class="admin-trigger-btn">🔐 ניהול אתר</button>
       </div>
     </div>
   </footer>
 
   <!-- Smart Scroll Up / Down Dock -->
-  <div class="scroll-dock" id="scroll-dock" aria-label="ניווט מהיר בדף">
-    <button type="button" class="scroll-btn" id="scroll-top-btn" title="גלילה לראש הדף" aria-label="גלילה לראש הדף">
+  <div class="scroll-dock" id="scroll-dock" aria-label="ניווט מהיר בדף" role="group">
+    <button type="button" class="scroll-btn" id="scroll-top-btn" hidden title="גלילה לראש הדף" aria-label="גלילה לראש הדף">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
     </button>
-    <span class="scroll-dock-divider" id="scroll-dock-divider" aria-hidden="true"></span>
-    <button type="button" class="scroll-btn" id="scroll-bottom-btn" title="גלילה לתחתית הדף" aria-label="גלילה לתחתית הדף">
+    <span class="scroll-dock-divider" id="scroll-dock-divider" hidden aria-hidden="true"></span>
+    <button type="button" class="scroll-btn" id="scroll-bottom-btn" hidden title="גלילה לתחתית הדף" aria-label="גלילה לתחתית הדף">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
     </button>
   </div>
@@ -387,6 +388,31 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="cloud-backup-modal" role="dialog" aria-modal="true" aria-labelledby="mh-cloud-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="mh-cloud-title">☁️ גיבוי MH-PAGE בענן</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="cloud-backup-modal" aria-label="סגור">✕</button>
+      </div>
+      <div class="modal-body">
+        <p>גיבוי פרטי בחשבון Google דרך Firebase. למבקרים נשמר מצב התצוגה. מנהלים יכולים לשמור גם עותק של תוכן האתר שפורסם, ללא פניות, טיוטות או מפתחות AI. התחברות לא מעלה מידע ולא מפרסמת שינויים.</p>
+        <div id="mh-cloud-login-row"><button type="button" id="mh-cloud-sign-in" class="google-btn">התחבר עם Google</button></div>
+        <div id="mh-cloud-account" hidden>
+          <p>מזהה חשבון לבדיקת הרשאה: <code id="mh-cloud-uid" dir="ltr"></code></p>
+          <div class="mh-cloud-actions">
+            <button id="mh-cloud-check" type="button" class="btn btn-outline btn-sm" data-mh-cloud-control>בדוק עותק בענן</button>
+            <button id="mh-cloud-save" type="button" class="btn btn-primary btn-sm" data-mh-cloud-control>גבה מצב תצוגה</button>
+            <button id="mh-cloud-restore" type="button" class="btn btn-outline btn-sm" data-mh-cloud-control>שחזר מצב תצוגה</button>
+            <button id="mh-cloud-site-save" type="button" class="btn btn-primary btn-sm" data-mh-cloud-control hidden>גבה תוכן והעדפות</button>
+            <button id="mh-cloud-site-download" type="button" class="btn btn-outline btn-sm" data-mh-cloud-control hidden>הורד עותק תוכן JSON</button>
+            <button id="mh-cloud-sign-out" type="button" class="btn btn-outline btn-sm">התנתק</button>
+          </div>
+        </div>
+        <p id="mh-cloud-status" role="status"></p>
+      </div>
+    </div>
+  </div>
+
   <!-- Admin Login Modal -->
   <div class="modal-backdrop" id="admin-login-modal" role="dialog" aria-modal="true" aria-label="התחברות לניהול האתר">
     <div class="modal-box">
@@ -398,7 +424,7 @@
         <p style="margin-top:0;color:var(--text-muted);">
           העריכה, הוספת הפרויקטים והגישה לתיבת ההודעות פתוחות אך ורק לחשבון ה-Google של מאיר חדד.
         </p>
-        <div id="admin-login-warning" style="display:none;margin-bottom:14px;padding:12px;border-radius:10px;background:rgba(217,56,56,0.12);color:#EF4444;font-size:0.9rem;font-weight:600;"></div>
+        <div id="admin-login-warning" role="status" style="display:none;margin-bottom:14px;padding:12px;border-radius:10px;background:rgba(217,56,56,0.12);color:#EF4444;font-size:0.9rem;font-weight:600;"></div>
         <button type="button" id="google-admin-login-btn" class="google-btn">
           <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="20" height="20" alt="" style="background:#fff;border-radius:50%;padding:2px;">
           <span>התחברות מאובטחת עם Google</span>
@@ -411,21 +437,21 @@
   <div class="modal-backdrop" id="admin-studio-modal" role="dialog" aria-modal="true" aria-label="עורך תוכן MH-PAGE">
     <div class="modal-box modal-xl">
       <div class="modal-header">
-        <h3>🛠️ מערכת ניהול חיה – MH-PAGE</h3>
+        <h3>🛠️ מערכת ניהול חיה · MH-PAGE 2.3.0</h3>
         <button type="button" class="modal-close-btn" data-close-modal="admin-studio-modal" aria-label="סגור">✕</button>
       </div>
       <div class="modal-body">
-        <div class="admin-tabs" role="tablist">
-          <button type="button" class="admin-tab-btn active" data-admin-tab="panel-projects">🚀 אפליקציות ופרויקטים</button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-profile">👤 פרופיל, פתיחה וכותרות</button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-interests">🎯 תחומי עניין, נתונים והיילייטס</button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-curated">💡 דברים מעניינים ושאלות</button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-ai">✨ עוזר AI</button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-design">🎨 עיצוב, תפריט, זכויות והודעה</button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-messages">📩 הודעות <span id="tab-messages-count" class="badge-pill" hidden>0</span></button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-firebase">🔥 Firebase וקוד חי</button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-json">🧬 JSON מלא</button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-backup">💾 גיבוי</button>
+        <div class="admin-tabs" role="group" aria-label="מסכי ניהול">
+          <button type="button" class="admin-tab-btn active" aria-controls="panel-projects" aria-pressed="true" data-admin-tab="panel-projects">🚀 אפליקציות ופרויקטים</button>
+          <button type="button" class="admin-tab-btn" aria-controls="panel-profile" aria-pressed="false" data-admin-tab="panel-profile">👤 פרופיל, פתיחה וכותרות</button>
+          <button type="button" class="admin-tab-btn" aria-controls="panel-interests" aria-pressed="false" data-admin-tab="panel-interests">🎯 תחומי עניין, נתונים והיילייטס</button>
+          <button type="button" class="admin-tab-btn" aria-controls="panel-curated" aria-pressed="false" data-admin-tab="panel-curated">💡 דברים מעניינים ושאלות</button>
+          <button type="button" class="admin-tab-btn" aria-controls="panel-ai" aria-pressed="false" data-admin-tab="panel-ai">✨ עוזר AI</button>
+          <button type="button" class="admin-tab-btn" aria-controls="panel-design" aria-pressed="false" data-admin-tab="panel-design">🎨 עיצוב, תפריט, זכויות והודעה</button>
+          <button type="button" class="admin-tab-btn" aria-controls="panel-messages" aria-pressed="false" data-admin-tab="panel-messages">📩 הודעות <span id="tab-messages-count" class="badge-pill" hidden>0</span></button>
+          <button type="button" class="admin-tab-btn" aria-controls="panel-firebase" aria-pressed="false" data-admin-tab="panel-firebase">🔥 Firebase וקוד חי</button>
+          <button type="button" class="admin-tab-btn" aria-controls="panel-json" aria-pressed="false" data-admin-tab="panel-json">🧬 JSON מלא</button>
+          <button type="button" class="admin-tab-btn" aria-controls="panel-backup" aria-pressed="false" data-admin-tab="panel-backup">💾 גיבוי</button>
         </div>
 
         <!-- Projects Panel -->
@@ -469,9 +495,14 @@
               <div class="form-group"><label>קישור Telegram / LinkedIn (אופציונלי)</label><input id="ed-telegramUrl" dir="ltr" placeholder="https://t.me/..."></div>
             </div>
             <div class="form-row">
-              <div class="form-group"><label>קישור נוסף (YouTube / X / Instagram)</label><input id="ed-extraSocialUrl" dir="ltr"></div>
-              <div class="form-group"><label>שם הקישור הנוסף</label><input id="ed-extraSocialLabel" placeholder="YouTube / X"></div>
+              <div class="form-group"><label>קישור LinkedIn (אופציונלי)</label><input id="ed-linkedinUrl" dir="ltr" placeholder="https://linkedin.com/in/..."></div>
+              <div class="form-group"><label>קישור YouTube (אופציונלי)</label><input id="ed-youtubeUrl" dir="ltr" placeholder="https://youtube.com/@..."></div>
             </div>
+            <div class="form-row">
+              <div class="form-group"><label>קישור נוסף (X / Instagram / כל קישור)</label><input id="ed-extraSocialUrl" dir="ltr" placeholder="https://x.com/..."></div>
+              <div class="form-group"><label>שם הקישור הנוסף</label><input id="ed-extraSocialLabel" placeholder="X / Instagram"></div>
+            </div>
+            <div class="form-group"><label>תיאור האתר למנועי חיפוש ותצוגת שיתוף (SEO)</label><textarea id="ed-metaDescription" rows="2" placeholder="תיאור קצר שמופיע בגוגל ובתצוגה המקדימה של קישור"></textarea></div>
             <div class="form-row">
               <div class="form-group"><label>כותרת בשיתוף האתר</label><input id="ed-shareTitle"></div>
               <div class="form-group"><label>הודעה בשיתוף האתר</label><input id="ed-shareText"></div>
@@ -493,6 +524,10 @@
             <div class="form-row">
               <div class="form-group"><label>טקסט כפתור ראשי</label><input id="ed-hero-primaryCta"></div>
               <div class="form-group"><label>טקסט כפתור משני</label><input id="ed-hero-secondaryCta"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>יעד כפתור ראשי (קישור או #סקציה)</label><input id="ed-hero-primaryCtaUrl" dir="ltr" placeholder="#projects"></div>
+              <div class="form-group"><label>יעד כפתור משני (קישור או #סקציה)</label><input id="ed-hero-secondaryCtaUrl" dir="ltr" placeholder="#curated"></div>
             </div>
             <div class="form-row">
               <div class="form-group"><label>שורת קריאה ליצירת קשר</label><input id="ed-hero-quickPrompt"></div>
@@ -606,6 +641,7 @@
             </div>
 
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+              <button type="button" id="ai-load-legacy-btn" class="btn btn-outline btn-sm" hidden>טען מפתחות ישנים לטופס</button>
               <button type="button" id="ai-save-keys-btn" class="btn btn-navy btn-sm">☁️ שמור הגדרות ומפתחות AI בענן</button>
               <button type="button" id="ai-test-btn" class="btn btn-outline btn-sm">🔍 בדוק חיבור AI</button>
               <span id="ai-test-status" style="font-size:0.86rem;font-weight:700;"></span>
@@ -670,11 +706,26 @@
 
         <!-- Backup Panel -->
         <div class="admin-panel" id="panel-backup">
+          <div class="editor-card" id="mh-cloud-admin-panel" hidden>
+            <h4>גיבוי Google והרשאות</h4>
+            <p>אפשר לאשר או להשעות גיבוי לפי UID, בלי לראות את הגיבוי של החשבון. ההשעיה אינה מוחקת נתונים.</p>
+            <label for="mh-cloud-admin-uid">מזהה חשבון Firebase (UID)</label>
+            <input id="mh-cloud-admin-uid" dir="ltr" type="text" maxlength="128" autocomplete="off">
+            <div class="mh-cloud-actions">
+              <button id="mh-cloud-access-check" type="button" class="btn btn-outline btn-sm" data-mh-cloud-control>בדוק הרשאה</button>
+              <button id="mh-cloud-access-allow" type="button" class="btn btn-outline btn-sm" data-mh-cloud-control>אשר</button>
+              <button id="mh-cloud-access-block" type="button" class="btn btn-outline btn-sm" data-mh-cloud-control>השעה</button>
+              <button id="mh-cloud-require" type="button" class="btn btn-outline btn-sm" data-mh-cloud-control>דרוש אישור מראש</button>
+              <button id="mh-cloud-optional" type="button" class="btn btn-outline btn-sm" data-mh-cloud-control>בטל דרישת אישור</button>
+              <button id="mh-cloud-from-studio" type="button" class="btn btn-primary btn-sm">פתח גיבוי אישי</button>
+            </div>
+            <p id="mh-cloud-admin-status" role="status"></p>
+          </div>
           <div class="editor-card">
             <h4 style="margin:0 0 10px;">ייצוא, ייבוא ואתחול נתונים</h4>
-            <p style="color:var(--text-muted);font-size:0.92rem;">קובץ הגיבוי כולל את כל נתוני MH-PAGE, הפרויקטים, התמונות, ההמלצות, ההודעות וכל מפתחות ה-API שלך (שמור במקום פרטי).</p>
+            <p style="color:var(--text-muted);font-size:0.92rem;">גיבוי תוכן כולל הגדרות אתר, פרויקטים ותמונות. הוא לא כולל הודעות או מפתחות API. ייבוא מעדכן את הקיים ואינו מוחק פרויקטים שאינם בקובץ.</p>
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button type="button" id="export-backup-btn" class="btn btn-navy btn-sm">📤 הורד גיבוי JSON מלא</button>
+              <button type="button" id="export-backup-btn" class="btn btn-navy btn-sm">📤 הורד גיבוי תוכן JSON</button>
               <label class="btn btn-outline btn-sm">
                 📥 ייבוא גיבוי JSON לענן
                 <input type="file" id="import-backup-file" accept=".json" hidden>
@@ -781,7 +832,7 @@
     <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
       <button type="button" id="dock-click-text-btn" class="btn btn-outline btn-xs is-active">🎯 עריכה בלחיצה</button>
       <button type="button" id="dock-studio-btn" class="btn btn-outline btn-xs">⚙️ ניהול מלא</button>
-      <button type="button" id="dock-discard-btn" class="btn btn-danger-soft btn-xs">↩️ צא ללא שמירה</button>
+      <button type="button" id="dock-discard-btn" class="btn btn-danger-soft btn-xs">↩️ סגור עריכה חיה</button>
       <button type="button" id="dock-save-exit-btn" class="btn btn-primary btn-xs">✅ שמור וצא</button>
     </div>
   </div>
@@ -803,7 +854,7 @@
 
   <input type="file" id="cms-brand-icon-input" accept="image/*" hidden>
 
-  <div id="toast-container" aria-live="polite"></div>
+  <div id="toast-container" role="status" aria-live="polite"></div>
 
   <script type="module" src="./app.js"></script>
 </body>
