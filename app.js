@@ -19,7 +19,7 @@ const storage = {
 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const scrollBehavior = () => reducedMotion.matches ? 'instant' : 'smooth';
-const PACKAGED_ART = /^\.\/assets\/(project-(?:atlassub\.svg|mhlmp\.png|directors-cut\.png|tripmh\.jpg|hadad360\.png))$/;
+const PACKAGED_ART = /^\.\/assets\/(project-(?:atlassub\.svg|substudio\.svg|mhlmp\.png|directors-cut\.png|tripmh\.jpg|hadad360\.png))$/;
 const bundledImage = (src) => src.replace(PACKAGED_ART, './$1');
 
 const CACHE_DB_NAME = "mh_page_fast_cache_v1";
@@ -66,6 +66,8 @@ function getImageFallbackQueue(origSrc, liveUrl = "") {
   };
   const s = String(origSrc || "").trim();
   if (/project-atlassub\.svg/i.test(s)) add("https://atlassub.github.io/icon.svg");
+  if (/project-substudio\.svg/i.test(s)) add("https://meirsubstudio.github.io/icon.svg");
+  if (/meirsubstudio\.github\.io\/icon\.svg/i.test(s)) add("./project-substudio.svg");
   if (s && !s.startsWith("data:image/")) {
     const fileName = s.split("/").pop().split("?")[0];
     if (s.includes("/assets/")) add(`./${fileName}`);
@@ -354,26 +356,39 @@ function normalizeUrl(url = "") {
   return `https://${clean}`;
 }
 
-// AtlasSub replaced Meir SubStudio (same project, new name and address).
-// The canonical card always wins over a legacy or duplicate card arriving
-// from Firestore or the fast cache, so the site never shows both.
+// AtlasSub and Meir SubStudio are both featured, in that order. Their
+// canonical cards always win over duplicate cards arriving from Firestore
+// or the fast cache, so neither site ever appears twice.
 const ATLAS_PROJECT_ID = "proj-atlassub";
+const SUBSTUDIO_PROJECT_ID = "proj-meir-substudio";
 function isSupersededSubtitleProject(proj) {
-  if (!proj || String(proj.id) === ATLAS_PROJECT_ID) return false;
+  if (!proj || String(proj.id) === ATLAS_PROJECT_ID || String(proj.id) === SUBSTUDIO_PROJECT_ID) return false;
   let host = "";
   try { host = new URL(normalizeUrl(proj.liveUrl || "")).hostname.toLowerCase(); } catch {}
   if (host === "meirsubstudio.github.io" || host === "atlassub.github.io") return true;
   const title = String(proj.title || "").trim();
   return /substudio/i.test(title) || /^atlassub\b/i.test(title);
 }
+function isLegacySubStudioCard(proj) {
+  // The pre-2.3.2 default card: last in order, offline status, Drive-backup
+  // wording. Only that untouched card is upgraded to the updated wording;
+  // a card Meir edited himself is preserved as-is.
+  const desc = String(proj?.description || "");
+  return desc.includes("Google Drive") ||
+    (Number(proj?.order) >= 8 && String(proj?.status || "") === "PWA • אופליין" &&
+     String(proj?.image || "").includes("meirsubstudio.github.io/icon.svg"));
+}
+function isIntentionalTombstone(proj) {
+  return Boolean(proj?.hidden) &&
+    (String(proj.title || "").trim() === "[הוסתר]" || !String(proj.title || "").trim() || Number(proj.order) >= 9999);
+}
 function compareProjects(a, b) {
   const byOrder = (a.order ?? 999) - (b.order ?? 999);
   if (byOrder) return byOrder;
-  // On a tie (e.g. AtlasSub added beside cloud projects ordered from 1)
-  // the newest site leads the grid and the hero showcase.
-  const aAtlas = String(a.id) === ATLAS_PROJECT_ID ? 0 : 1;
-  const bAtlas = String(b.id) === ATLAS_PROJECT_ID ? 0 : 1;
-  return aAtlas - bAtlas;
+  // On a tie (e.g. featured cards added beside cloud projects ordered
+  // from 1) AtlasSub leads, then Meir SubStudio, in grid and hero alike.
+  const rank = (p) => String(p.id) === ATLAS_PROJECT_ID ? 0 : String(p.id) === SUBSTUDIO_PROJECT_ID ? 1 : 2;
+  return rank(a) - rank(b);
 }
 
 const isVerifiedAdmin = user => Boolean(user?.emailVerified && isAdminEmail(user.email));
@@ -522,6 +537,11 @@ function rebuildMergedProjects() {
     .map((p) => {
       const def = defaultById.get(String(p.id));
       if (!def) return p;
+      if (String(p.id) === SUBSTUDIO_PROJECT_ID && isLegacySubStudioCard(p)) {
+        return { ...p, title: def.title, category: def.category, status: def.status,
+          description: def.description, liveUrl: def.liveUrl, tags: [...def.tags],
+          image: def.image, images: [...def.images], imageMode: def.imageMode, order: def.order };
+      }
       const merged = { ...p };
       const hasRealImg = merged.image && !String(merged.image).includes("icon.svg");
       if (!hasRealImg && def.image && !String(def.image).includes("icon.svg")) {
@@ -537,7 +557,12 @@ function rebuildMergedProjects() {
 
   // הוספה אוטומטית של כל פרויקט מ-DEFAULT_PROJECTS שטרם שמור בענן (ולא נמחק בכוונה)
   const missingDefaults = (DEFAULT_PROJECTS || [])
-    .filter((def) => !cloudById.has(String(def.id)))
+    .filter((def) => {
+      const cloud = cloudById.get(String(def.id));
+      if (!cloud) return true;
+      const featured = String(def.id) === ATLAS_PROJECT_ID || String(def.id) === SUBSTUDIO_PROJECT_ID;
+      return featured && cloud.hidden && !isIntentionalTombstone(cloud);
+    })
     .map((def) => structuredClone(def));
 
   const autoExtras = [];
@@ -4518,7 +4543,6 @@ async function seedDefaultDataToCloud() {
     const batch = writeBatch(db);
     batch.set(doc(db, "siteConfig", "main"), DEFAULT_SITE_CONFIG);
     batch.delete(doc(db, "projects", "proj-automation"));
-    batch.delete(doc(db, "projects", "proj-meir-substudio"));
     DEFAULT_PROJECTS.forEach((p) => {
       const { id, ...rest } = p;
       batch.set(doc(db, "projects", id), rest);

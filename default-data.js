@@ -33,7 +33,7 @@ export const DEFAULT_SITE_CONFIG = {
     slideInterval: 5
   },
  stats: [
-    { value: "8 פרויקטים", label: "אפליקציות Web, PWA ואתרים פעילים" },
+    { value: "9 פרויקטים", label: "אפליקציות Web, PWA ואתרים פעילים" },
     { value: "Cloud + AI", label: "סנכרון Firebase חכם ובינה מלאכותית" },
     { value: "Offline Ready", label: "התקנה כאפליקציה ועבודה חלקה במובייל" },
     { value: "מתעדכן תמיד", label: "כלים חדשים, שדרוגים ותגליות" }
@@ -216,7 +216,7 @@ export const DEFAULT_SITE_CONFIG = {
 export const DEFAULT_PROJECTS = [
   {
     id: "proj-atlassub",
-    order: 1,
+    order: 0,
     title: "AtlasSub – תרגום כתוביות חכם",
     category: "אפליקציות Web",
     status: "חדש • PWA • בענן",
@@ -226,6 +226,20 @@ export const DEFAULT_PROJECTS = [
     tags: ["PWA", "AI Translation", "SRT / ASS / VTT", "Cloud Sync"],
     image: "./assets/project-atlassub.svg",
     images: ["./assets/project-atlassub.svg"],
+    imageMode: "squircle"
+  },
+  {
+    id: "proj-meir-substudio",
+    order: 1,
+    title: "Meir SubStudio – סטודיו כתוביות AI",
+    category: "אפליקציות Web",
+    status: "מעודכן • PWA • בענן",
+    description: "הסטודיו המקצועי והמעודכן לתרגום, עריכה ועיצוב כתוביות מאנגלית לעברית ישירות בדפדפן: טעינת וידאו וכתוביות SRT / ASS / VTT, תרגום AI עם בקרת איכות לזכר ונקבה, פיסוק ושמות, עריכה חיה וסנכרון מול הנגן, חיפוש והחלפה, קריוקי ואפקטים, גרסאות לשחזור, גיבוי וסנכרון ענן עם Google וייצוא ASS ו-MKV.",
+    liveUrl: "https://meirsubstudio.github.io/",
+    repoUrl: "",
+    tags: ["PWA", "AI Translation", "SRT / ASS / VTT", "Cloud Sync"],
+    image: "https://meirsubstudio.github.io/icon.svg",
+    images: ["https://meirsubstudio.github.io/icon.svg"],
     imageMode: "squircle"
   },
   {

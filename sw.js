@@ -1,11 +1,11 @@
 // Keep a complete, coherent shell for this release. Bump on every Pages release.
-const CACHE_NAME = 'MH-PAGE-shell-v2.3.1';
+const CACHE_NAME = 'MH-PAGE-shell-v2.3.2';
 const SHELL_PREFIX = 'MH-PAGE-shell-';
 const SCOPE = self.registration.scope;
 const CORE = [
   'index.html', 'styles.css', 'manifest.json', 'firebase-config.js',
   'default-data.js', 'app.js', 'cloud-backup.js', 'icon.svg', 'icon-192.png', 'icon-512.png',
-  'apple-touch-icon.png', 'project-atlassub.svg', 'project-mhlmp.png', 'project-directors-cut.png',
+  'apple-touch-icon.png', 'project-atlassub.svg', 'project-substudio.svg', 'project-mhlmp.png', 'project-directors-cut.png',
   'project-tripmh.jpg', 'project-hadad360.png'
 ];
 const coreUrls = new Set(CORE.map((path) => new URL(path, SCOPE).href));
