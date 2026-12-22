@@ -19,7 +19,7 @@ const storage = {
 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const scrollBehavior = () => reducedMotion.matches ? 'instant' : 'smooth';
-const PACKAGED_ART = /^\.\/assets\/(project-(?:mhlmp\.png|directors-cut\.png|tripmh\.jpg|hadad360\.png))$/;
+const PACKAGED_ART = /^\.\/assets\/(project-(?:atlassub\.svg|mhlmp\.png|directors-cut\.png|tripmh\.jpg|hadad360\.png))$/;
 const bundledImage = (src) => src.replace(PACKAGED_ART, './$1');
 
 const CACHE_DB_NAME = "mh_page_fast_cache_v1";
@@ -65,6 +65,7 @@ function getImageFallbackQueue(origSrc, liveUrl = "") {
     if (u && u !== origSrc && !queue.includes(u)) queue.push(u);
   };
   const s = String(origSrc || "").trim();
+  if (/project-atlassub\.svg/i.test(s)) add("https://atlassub.github.io/icon.svg");
   if (s && !s.startsWith("data:image/")) {
     const fileName = s.split("/").pop().split("?")[0];
     if (s.includes("/assets/")) add(`./${fileName}`);
@@ -353,6 +354,28 @@ function normalizeUrl(url = "") {
   return `https://${clean}`;
 }
 
+// AtlasSub replaced Meir SubStudio (same project, new name and address).
+// The canonical card always wins over a legacy or duplicate card arriving
+// from Firestore or the fast cache, so the site never shows both.
+const ATLAS_PROJECT_ID = "proj-atlassub";
+function isSupersededSubtitleProject(proj) {
+  if (!proj || String(proj.id) === ATLAS_PROJECT_ID) return false;
+  let host = "";
+  try { host = new URL(normalizeUrl(proj.liveUrl || "")).hostname.toLowerCase(); } catch {}
+  if (host === "meirsubstudio.github.io" || host === "atlassub.github.io") return true;
+  const title = String(proj.title || "").trim();
+  return /substudio/i.test(title) || /^atlassub\b/i.test(title);
+}
+function compareProjects(a, b) {
+  const byOrder = (a.order ?? 999) - (b.order ?? 999);
+  if (byOrder) return byOrder;
+  // On a tie (e.g. AtlasSub added beside cloud projects ordered from 1)
+  // the newest site leads the grid and the hero showcase.
+  const aAtlas = String(a.id) === ATLAS_PROJECT_ID ? 0 : 1;
+  const bAtlas = String(b.id) === ATLAS_PROJECT_ID ? 0 : 1;
+  return aAtlas - bAtlas;
+}
+
 const isVerifiedAdmin = user => Boolean(user?.emailVerified && isAdminEmail(user.email));
 
 function isAdminEmail(email) {
@@ -495,7 +518,7 @@ function rebuildMergedProjects() {
 
   const defaultById = new Map((DEFAULT_PROJECTS || []).map((d) => [String(d.id), d]));
   const visibleCloud = cloudAll
-    .filter((p) => !p.hidden)
+    .filter((p) => !p.hidden && !isSupersededSubtitleProject(p))
     .map((p) => {
       const def = defaultById.get(String(p.id));
       if (!def) return p;
@@ -549,7 +572,7 @@ function rebuildMergedProjects() {
     });
   });
 
-  state.projects = [...visibleCloud, ...missingDefaults, ...autoExtras].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  state.projects = [...visibleCloud, ...missingDefaults, ...autoExtras].sort(compareProjects);
 
   renderStats();
   renderProjects(state.activeProjectCategory);
@@ -972,7 +995,7 @@ function moveSectionLive(secId, dir) {
 
 function renderProjects(category = "__ALL__") {
   const cms = ensureCms();
-  const sorted = [...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  const sorted = [...state.projects].sort(compareProjects);
   const realCats = getOrderedCategories(sorted, cms.projectCategoryOrder);
   const allLabel = (cms.allProjectCategoryLabel || "הכל").trim() || "הכל";
 
@@ -1170,7 +1193,7 @@ function renderFaqs() {
 // Hero Auto-Rotating Showcase
 // =========================================================================
 function buildHeroSlidesPool() {
-  const sorted = [...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  const sorted = [...state.projects].sort(compareProjects);
   const pool = [];
   sorted.forEach((p) => {
     const imgs = getProjectImages(p);
@@ -3477,7 +3500,7 @@ function openAdminStudio() {
     state.draftConfig.highlights = safeCloneArray(state.draftConfig.highlights, DEFAULT_SITE_CONFIG.highlights);
     state.draftConfig.stats = safeCloneArray(state.draftConfig.stats, DEFAULT_SITE_CONFIG.stats);
     state.draftConfig.faqs = safeCloneArray(state.draftConfig.faqs, DEFAULT_SITE_CONFIG.faqs);
-    state.draftProjects = safeCloneArray(state.projects, DEFAULT_PROJECTS).sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+    state.draftProjects = safeCloneArray(state.projects, DEFAULT_PROJECTS).sort(compareProjects);
 
     state.studioBaseConfig = structuredClone(state.cloudRawConfig ?? null);
     state.studioBaseProjects = new Map(state.cloudProjects.map(p => [String(p.id), structuredClone(p)]));
@@ -4495,6 +4518,7 @@ async function seedDefaultDataToCloud() {
     const batch = writeBatch(db);
     batch.set(doc(db, "siteConfig", "main"), DEFAULT_SITE_CONFIG);
     batch.delete(doc(db, "projects", "proj-automation"));
+    batch.delete(doc(db, "projects", "proj-meir-substudio"));
     DEFAULT_PROJECTS.forEach((p) => {
       const { id, ...rest } = p;
       batch.set(doc(db, "projects", id), rest);
@@ -4651,7 +4675,8 @@ async function snapshotPublishedWebsite(ctx) {
     rows.set(snap.id, { ...projectWriteData(p), id: snap.id, hidden: p.hidden === true });
   }
   if (rows.size > 450) throw new Error('יותר מ־450 פרויקטים בעותק. השתמשו בייצוא JSON המקומי.');
-  return { version: 3, exportedAt: new Date().toISOString(), config: cfg, projects: [...rows.values()].filter(p => !p.hidden), hiddenProjects: [...rows.values()].filter(p => p.hidden) };
+  const cleanRows = [...rows.values()].filter(p => !isSupersededSubtitleProject(p));
+  return { version: 3, exportedAt: new Date().toISOString(), config: cfg, projects: cleanRows.filter(p => !p.hidden), hiddenProjects: cleanRows.filter(p => p.hidden) };
 }
 
 function setupEventListeners() {
@@ -5039,7 +5064,7 @@ function setupEventListeners() {
         exportedAt: new Date().toISOString(),
         config: state.draftConfig || state.config,
         projects: (state.draftProjects || state.projects).map(({ _dirty, ...item }) => item),
-        hiddenProjects: state.cloudProjects.filter(p => p.hidden),
+        hiddenProjects: state.cloudProjects.filter(p => p.hidden && !isSupersededSubtitleProject(p)),
         theme: storage.getItem(THEME_KEY) || 'dark'
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });

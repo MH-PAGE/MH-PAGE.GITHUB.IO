@@ -215,8 +215,22 @@ export const DEFAULT_SITE_CONFIG = {
 
 export const DEFAULT_PROJECTS = [
   {
-    id: "proj-mhlmp",
+    id: "proj-atlassub",
     order: 1,
+    title: "AtlasSub – תרגום כתוביות חכם",
+    category: "אפליקציות Web",
+    status: "חדש • PWA • בענן",
+    description: "סטודיו כתוביות מתקדם לתרגום מדויק מאנגלית לעברית ישירות בדפדפן: טעינת וידאו וכתוביות SRT / ASS / VTT, תרגום במודלי AI חזקים עם מעבר אוטומטי בין ספקים מאושרים והמשך רק מהשורות החסרות, בקרת איכות לזכר ונקבה, פיסוק, שמות ונאמנות למקור, עריכה וסנכרון מול הנגן, גיבוי וסנכרון ענן אוטומטי עם Google והמשך בדיוק מאותה נקודה בכל מכשיר.",
+    liveUrl: "https://atlassub.github.io/",
+    repoUrl: "",
+    tags: ["PWA", "AI Translation", "SRT / ASS / VTT", "Cloud Sync"],
+    image: "./assets/project-atlassub.svg",
+    images: ["./assets/project-atlassub.svg"],
+    imageMode: "squircle"
+  },
+  {
+    id: "proj-mhlmp",
+    order: 2,
     title: "MH Link Manager Pro (MHLMP)",
     category: "אפליקציות Web",
     status: "PWA • בענן",
@@ -230,7 +244,7 @@ export const DEFAULT_PROJECTS = [
   },
   {
     id: "proj-directors-cut",
-    order: 2,
+    order: 3,
     title: "Meir Director's Cut",
     category: "אפליקציות Web",
     status: "PWA • פעיל",
@@ -244,7 +258,7 @@ export const DEFAULT_PROJECTS = [
   },
   {
     id: "proj-tripmh",
-    order: 3,
+    order: 4,
     title: "TripMH – מתכנן טיול חכם",
     category: "אפליקציות Web",
     status: "PWA • אופליין",
@@ -258,7 +272,7 @@ export const DEFAULT_PROJECTS = [
   },
   {
     id: "proj-hadad360",
-    order: 4,
+    order: 5,
     title: "HADAD-360 – אתר עסקי + CMS חי",
     category: "אתרים עסקיים",
     status: "אתר חי • PWA",
@@ -272,7 +286,7 @@ export const DEFAULT_PROJECTS = [
   },
   {
     id: "proj-mh-life-os",
-    order: 5,
+    order: 6,
     title: "MH Life OS – מערכת חיים ובריאות",
     category: "אפליקציות Web",
     status: "PWA • בענן",
@@ -286,7 +300,7 @@ export const DEFAULT_PROJECTS = [
   },
   {
     id: "proj-meir-taste-lab",
-    order: 6,
+    order: 7,
     title: "Meir Taste Lab – המטבח החכם",
     category: "אפליקציות Web",
     status: "PWA • בענן",
@@ -300,7 +314,7 @@ export const DEFAULT_PROJECTS = [
   },
   {
     id: "proj-qpon-m",
-    order: 7,
+    order: 8,
     title: "Qpon-M – הארנק החכם להטבות",
     category: "אפליקציות Web",
     status: "PWA • בענן",
@@ -310,20 +324,6 @@ export const DEFAULT_PROJECTS = [
     tags: ["PWA", "Firebase", "Vision AI", "Live Search"],
     image: "https://qpon-m.github.io/icon.jpg",
     images: ["https://qpon-m.github.io/icon.jpg"],
-    imageMode: "squircle"
-  },
-  {
-    id: "proj-meir-substudio",
-    order: 8,
-    title: "Meir SubStudio – סטודיו כתוביות AI",
-    category: "אפליקציות Web",
-    status: "PWA • אופליין",
-    description: "סטודיו כתוביות מקצועי שעובד ישירות בדפדפן בלי העלאה לשרת: גרירת סרטון (גם 4GB+) וכתוביות SRT / ASS / VTT, סנכרון לפי טווח או שתי נקודות וקביעת התחלה וסוף לפי הנגן, חיפוש והחלפה עם תצוגה מקדימה, העתקת עיצוב לכמה שורות, קריוקי ואפקטים, דוח איכות עם תיקון בלחיצה, גרסאות בשם לשחזור וייצוא ASS ו-MKV. אפשר להפעיל גיבוי ב-Google Drive אחרי חיבור חשבון בהגדרה חד-פעמית — נשמרות כתוביות הפרויקט הפעיל, נקודת העצירה והעדפות נתמכות.",
-    liveUrl: "https://meirsubstudio.github.io/",
-    repoUrl: "",
-    tags: ["PWA", "Offline-First", "SRT / ASS / VTT", "Drive Backup"],
-    image: "https://meirsubstudio.github.io/icon.svg",
-    images: ["https://meirsubstudio.github.io/icon.svg"],
     imageMode: "squircle"
   }
 ];
