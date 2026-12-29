@@ -33,7 +33,7 @@ export const DEFAULT_SITE_CONFIG = {
     slideInterval: 5
   },
  stats: [
-    { value: "9 פרויקטים", label: "אפליקציות Web, PWA ואתרים פעילים" },
+    { value: "10 פרויקטים", label: "אפליקציות Web, PWA ואתרים פעילים" },
     { value: "Cloud + AI", label: "סנכרון Firebase חכם ובינה מלאכותית" },
     { value: "Offline Ready", label: "התקנה כאפליקציה ועבודה חלקה במובייל" },
     { value: "מתעדכן תמיד", label: "כלים חדשים, שדרוגים ותגליות" }
@@ -338,6 +338,20 @@ export const DEFAULT_PROJECTS = [
     tags: ["PWA", "Firebase", "Vision AI", "Live Search"],
     image: "https://qpon-m.github.io/icon.jpg",
     images: ["https://qpon-m.github.io/icon.jpg"],
+    imageMode: "squircle"
+  },
+  {
+    id: "proj-sidduron",
+    order: 9,
+    title: "Sidduron – סידור תפילה מלא",
+    category: "אפליקציות Web",
+    status: "חדש • PWA • אופליין",
+    description: "סידור תפילה מלא ומנוקד בעברית לכל ימות השנה — יום־יום, שבת, ראש חודש, שלוש רגלים, חנוכה ופורים, צומות ותשעה באב, סליחות ומחזורי ראש השנה ויום הכיפורים, תהילים וחמש המגילות. כולל תוספות היום אוטומטיות לפי התאריך העברי (יעלה ויבוא, על הניסים, עננו ועוד), זמני היום לפי המיקום, חיפוש בכל הטקסט, מצב OLED שחור ועבודה מלאה גם ללא אינטרנט אחרי טעינה ראשונה.",
+    liveUrl: "https://sidduron.github.io/",
+    repoUrl: "https://github.com/sidduron/sidduron.github.io",
+    tags: ["PWA", "Offline-First", "Hebrew RTL", "Zmanim"],
+    image: "./assets/project-sidduron.png",
+    images: ["./assets/project-sidduron.png"],
     imageMode: "squircle"
   }
 ];

@@ -19,7 +19,7 @@ const storage = {
 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const scrollBehavior = () => reducedMotion.matches ? 'instant' : 'smooth';
-const PACKAGED_ART = /^\.\/assets\/(project-(?:atlassub\.svg|substudio\.svg|mhlmp\.png|directors-cut\.png|tripmh\.jpg|hadad360\.png))$/;
+const PACKAGED_ART = /^\.\/assets\/(project-(?:atlassub\.svg|substudio\.svg|mhlmp\.png|directors-cut\.png|tripmh\.jpg|hadad360\.png|sidduron\.png))$/;
 const bundledImage = (src) => src.replace(PACKAGED_ART, './$1');
 
 const CACHE_DB_NAME = "mh_page_fast_cache_v1";
