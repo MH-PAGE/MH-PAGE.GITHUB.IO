@@ -3,7 +3,7 @@
 // fully precached, and code files are network-first (cache is the offline
 // fallback), so an uploaded release is picked up on the next load/refresh
 // instead of waiting for every tab and the installed app to close.
-const CACHE_NAME = 'MH-PAGE-shell-v2.3.4';
+const CACHE_NAME = 'MH-PAGE-shell-v2.3.5';
 const SHELL_PREFIX = 'MH-PAGE-shell-';
 const SCOPE = self.registration.scope;
 const CORE = [
@@ -35,14 +35,49 @@ self.addEventListener('install', (event) => {
   })());
 });
 
+// Force open windows onto the new version. Each window is asked first: a
+// window with unsaved CMS edits answers {dirty:true} and is left alone
+// (it shows an update banner instead). A window that does not answer —
+// including one still running older code with no update logic at all —
+// is navigated to the fresh version after a short wait.
+function forceClientToNewVersion(client) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (navigate) => {
+      if (done) return;
+      done = true;
+      if (navigate && client.navigate) {
+        client.navigate(client.url).catch(() => {});
+      }
+      resolve();
+    };
+    try {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = (e) => finish(!(e.data && e.data.dirty));
+      setTimeout(() => finish(true), 700);
+      client.postMessage({ type: 'MH_UPDATE_READY' }, [channel.port2]);
+    } catch {
+      finish(true);
+    }
+  });
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const name of await caches.keys()) {
+    const names = await caches.keys();
+    const hadPreviousShell = names.some(
+      (name) => name !== CACHE_NAME && (name === 'MH-PAGE-v2.0' || name.startsWith(SHELL_PREFIX))
+    );
+    for (const name of names) {
       if (name !== CACHE_NAME && (name === 'MH-PAGE-v2.0' || name.startsWith(SHELL_PREFIX))) {
         await caches.delete(name);
       }
     }
     await self.clients.claim();
+    if (hadPreviousShell) {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      await Promise.all(windows.map((client) => forceClientToNewVersion(client)));
+    }
   })());
 });
 

@@ -4559,27 +4559,52 @@ async function seedDefaultDataToCloud() {
 // PWA, Service Worker, Theme, Smart Scroll & Events
 // =========================================================================
 function initPwaAndServiceWorker() {
+  // Forced immediate updates. The moment a new release is live on the
+  // server, an open site/app detects it (poll + foreground checks below)
+  // and reloads itself onto it — no manual refresh, no closing tabs.
+  // The one exception is an open CMS editor with unsaved edits: there the
+  // update waits for the next refresh so a draft is never displaced.
+  const hasUnsavedEdits = () => Boolean(
+    $('admin-studio-modal')?.classList.contains('open')
+    || state.studioSaving
+    || (state.draftProjects || []).some((p) => p?._dirty)
+  );
+  const showUpdateBanner = () => {
+    const banner = $('pwa-update-status');
+    if (banner) {
+      banner.textContent = 'עדכון מוכן וייכנס לתוקף ברענון הבא. שמור את העריכות ורענן כדי לעבור לגרסה החדשה.';
+      banner.hidden = false;
+    }
+  };
+  let reloadingForUpdate = false;
+  const reloadForUpdate = () => {
+    if (reloadingForUpdate) return;
+    if (hasUnsavedEdits()) { showUpdateBanner(); return; }
+    reloadingForUpdate = true;
+    window.location.reload();
+  };
+  // Clean the cache-bust marker a forced reload may have left in the URL.
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('mhv')) {
+      url.searchParams.delete('mhv');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+  } catch {}
+
   if ("serviceWorker" in navigator) {
-    // Immediate updates: when a new version activates, reload once so the
-    // site/app shows it right away. The one exception is an open CMS editor
-    // with unsaved edits — there the update waits for the next refresh so a
-    // draft is never displaced.
     const hadController = Boolean(navigator.serviceWorker.controller);
-    let reloadingForUpdate = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadController || reloadingForUpdate) return;
-      const adminOpen = $('admin-studio-modal')?.classList.contains('open');
-      const hasDirtyDraft = state.studioSaving || (state.draftProjects || []).some((p) => p?._dirty);
-      if (adminOpen || hasDirtyDraft) {
-        const banner = $('pwa-update-status');
-        if (banner) {
-          banner.textContent = 'עדכון מוכן וייכנס לתוקף ברענון הבא. שמור את העריכות ורענן כדי לעבור לגרסה החדשה.';
-          banner.hidden = false;
-        }
-        return;
+      if (hadController) reloadForUpdate();
+    });
+    // The worker asks before force-navigating this window onto a new
+    // version; answer honestly about unsaved edits.
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'MH_UPDATE_READY') {
+        const dirty = hasUnsavedEdits();
+        if (dirty) showUpdateBanner();
+        event.ports?.[0]?.postMessage({ dirty });
       }
-      reloadingForUpdate = true;
-      window.location.reload();
     });
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
       .then((reg) => {
@@ -4595,15 +4620,98 @@ function initPwaAndServiceWorker() {
             if (installing.state === 'installed') activateWaiting();
           });
         });
-        // Check for a new release now, whenever the app returns to the
-        // foreground, when connectivity returns, and once an hour.
-        const checkForUpdate = () => { reg.update().catch(() => {}); };
+
+        // Last-resort force: if the normal worker update path has not
+        // reloaded us shortly after a new release was detected, purge
+        // every cache, drop the worker, and reload past the HTTP cache.
+        const hardForceReload = async () => {
+          if (reloadingForUpdate || hasUnsavedEdits()) { showUpdateBanner(); return; }
+          try {
+            const last = Number(sessionStorage.getItem('mh_force_reload_at') || 0);
+            if (Date.now() - last < 90 * 1000) return; // never loop
+            sessionStorage.setItem('mh_force_reload_at', String(Date.now()));
+          } catch {}
+          reloadingForUpdate = true;
+          try {
+            // Drop the precached shell and reload through the worker: its
+            // network-first fetch revalidates every code file, so the new
+            // release executes even though the browser HTTP cache may
+            // still hold the previous app.js / default-data.js (GitHub
+            // Pages serves them cacheable for 10 minutes). Unregistering
+            // the worker here would remove that protection and let the
+            // HTTP cache resurrect the old code.
+            if ('caches' in window) {
+              const names = await caches.keys();
+              await Promise.all(names.map((name) => caches.delete(name)));
+            }
+          } catch {}
+          window.location.reload();
+        };
+        const forceUpdateNow = async () => {
+          if (hasUnsavedEdits()) { showUpdateBanner(); return; }
+          try { await reg.update(); } catch {}
+          activateWaiting();
+          window.setTimeout(() => { if (!reloadingForUpdate) hardForceReload(); }, 4000);
+        };
+
+        // Detect a new release the moment it is live: poll the version
+        // signatures (ETag / Last-Modified) of the code files. Any change
+        // — even an upload that forgot to bump the worker — forces the
+        // update. Confirmed twice, a few seconds apart, so a CDN still
+        // propagating the upload cannot trigger a flip-flop reload.
+        const WATCHED = ['./index.html', './app.js', './default-data.js', './sw.js'];
+        let baseline = null;
+        let pendingSignature = null;
+        const fetchSignature = async () => {
+          const parts = await Promise.all(WATCHED.map(async (path) => {
+            const res = await fetch(path, { method: 'HEAD', cache: 'no-store' });
+            if (!res.ok) throw new Error(`HEAD ${path} ${res.status}`);
+            return `${res.headers.get('etag') || ''}|${res.headers.get('last-modified') || ''}`;
+          }));
+          return parts.join(';;');
+        };
+        const checkForNewRelease = async () => {
+          if (reloadingForUpdate || document.visibilityState !== 'visible' || !navigator.onLine) return;
+          let signature;
+          try { signature = await fetchSignature(); } catch { return; }
+          if (baseline === null) {
+            // Compare against the signature stored by the previous session
+            // too: an upload that finished while this page was loading (or
+            // while the app was closed and the old shell was served) must
+            // still be caught, not adopted as the new baseline.
+            let stored = null;
+            try { stored = localStorage.getItem('mh_release_signature'); } catch {}
+            baseline = stored || signature;
+            if (!stored) {
+              try { localStorage.setItem('mh_release_signature', signature); } catch {}
+              return;
+            }
+            if (signature === baseline) return;
+            // fall through: signature differs from the stored baseline
+          }
+          if (signature === baseline) { pendingSignature = null; return; }
+          if (pendingSignature !== signature) {
+            pendingSignature = signature;
+            window.setTimeout(checkForNewRelease, 3000);
+            return;
+          }
+          pendingSignature = null;
+          baseline = signature;
+          try { localStorage.setItem('mh_release_signature', signature); } catch {}
+          forceUpdateNow();
+        };
+        const checkForUpdate = () => {
+          reg.update().catch(() => {});
+          checkForNewRelease();
+        };
         checkForUpdate();
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') checkForUpdate();
         });
+        window.addEventListener('pageshow', checkForUpdate);
+        window.addEventListener('focus', checkForUpdate);
         window.addEventListener('online', checkForUpdate);
-        window.setInterval(checkForUpdate, 60 * 60 * 1000);
+        window.setInterval(checkForNewRelease, 20 * 1000);
       })
       .catch((err) => console.warn('Offline shell unavailable:', err));
   }
