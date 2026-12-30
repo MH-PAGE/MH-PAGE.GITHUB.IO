@@ -4560,13 +4560,50 @@ async function seedDefaultDataToCloud() {
 // =========================================================================
 function initPwaAndServiceWorker() {
   if ("serviceWorker" in navigator) {
+    // Immediate updates: when a new version activates, reload once so the
+    // site/app shows it right away. The one exception is an open CMS editor
+    // with unsaved edits — there the update waits for the next refresh so a
+    // draft is never displaced.
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloadingForUpdate = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloadingForUpdate) return;
+      const adminOpen = $('admin-studio-modal')?.classList.contains('open');
+      const hasDirtyDraft = state.studioSaving || (state.draftProjects || []).some((p) => p?._dirty);
+      if (adminOpen || hasDirtyDraft) {
+        const banner = $('pwa-update-status');
+        if (banner) {
+          banner.textContent = 'עדכון מוכן וייכנס לתוקף ברענון הבא. שמור את העריכות ורענן כדי לעבור לגרסה החדשה.';
+          banner.hidden = false;
+        }
+        return;
+      }
+      reloadingForUpdate = true;
+      window.location.reload();
+    });
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
       .then((reg) => {
-        const showUpdate = () => {
-          if (reg.waiting && navigator.serviceWorker.controller) $('pwa-update-status').hidden = false;
+        const activateWaiting = () => {
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          }
         };
-        showUpdate();
-        reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', showUpdate));
+        activateWaiting();
+        reg.addEventListener('updatefound', () => {
+          const installing = reg.installing;
+          installing?.addEventListener('statechange', () => {
+            if (installing.state === 'installed') activateWaiting();
+          });
+        });
+        // Check for a new release now, whenever the app returns to the
+        // foreground, when connectivity returns, and once an hour.
+        const checkForUpdate = () => { reg.update().catch(() => {}); };
+        checkForUpdate();
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') checkForUpdate();
+        });
+        window.addEventListener('online', checkForUpdate);
+        window.setInterval(checkForUpdate, 60 * 60 * 1000);
       })
       .catch((err) => console.warn('Offline shell unavailable:', err));
   }
