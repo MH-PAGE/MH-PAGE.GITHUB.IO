@@ -3,7 +3,7 @@
 // fully precached, and code files are network-first (cache is the offline
 // fallback), so an uploaded release is picked up on the next load/refresh
 // instead of waiting for every tab and the installed app to close.
-const CACHE_NAME = 'MH-PAGE-shell-v2.3.5';
+const CACHE_NAME = 'MH-PAGE-shell-v2.3.6';
 const SHELL_PREFIX = 'MH-PAGE-shell-';
 const SCOPE = self.registration.scope;
 const CORE = [

@@ -9,8 +9,12 @@
       <stop offset="100%" stop-color="#818CF8" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#mhBg)" />
-  <rect x="22" y="22" width="468" height="468" rx="96" fill="none" stroke="url(#mhAccent)" stroke-width="10" stroke-opacity="0.45" />
-  <path d="M108 352 V160 L192 272 L276 160 V352" fill="none" stroke="#FFFFFF" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M326 160 V352 M412 160 V352 M326 256 H412" fill="none" stroke="url(#mhAccent)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Full-bleed background: fills the whole square edge to edge with no
+       transparency and no pre-rounded corners, so the launcher mask
+       (squircle/circle) shapes it cleanly with no white parts. -->
+  <rect width="512" height="512" fill="url(#mhBg)" />
+  <g transform="translate(256 256) scale(1.08) translate(-256 -256)">
+    <path d="M108 352 V160 L192 272 L276 160 V352" fill="none" stroke="#FFFFFF" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M326 160 V352 M412 160 V352 M326 256 H412" fill="none" stroke="url(#mhAccent)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
 </svg>
